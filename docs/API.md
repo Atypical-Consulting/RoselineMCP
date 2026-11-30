@@ -161,9 +161,10 @@ from the missing restore rather than from the change, so a note names the projec
 guessed (#294). An unrestored project with no packages still compiles, so it is verified as usual.
 
 The seven navigation tools name the same state in a `notes` array, omitted when there is nothing to
-say, and in `error.hint` when the call fails. There the check covers the target project and the
-projects it depends on, and reads declaration diagnostics only (signatures and `using` directives),
-which keeps it cheap: a project that uses package types only inside method bodies gets no note. Without the note an unrestored project answers quietly wrong: an unresolved
+say, and in `error.hint` when the call fails. There the check covers every project in the loaded
+solution, because the answers do, and reads declaration diagnostics only (signatures and `using`
+directives), once per compilation: a project that uses package types only inside method bodies gets
+no note. Without the note an unrestored project answers quietly wrong: an unresolved
 `CancellationToken` prints its `= default` as `= null`, and references into package types are missing.
 
 #### Truncation
@@ -1013,6 +1014,7 @@ A depth-bounded caller and/or callee graph for a method, with cycle detection. *
   depth: number;
   callers?: CallGraphNode[]; // Present for "callers"/"both"
   callees?: CallGraphNode[]; // Present for "callees"/"both"
+  notes?: string[];      // Only when a loaded project was never restored (see Compile Verification)
 }
 
 // CallGraphNode
@@ -1024,7 +1026,6 @@ A depth-bounded caller and/or callee graph for a method, with cycle detection. *
   line: number | null;
   truncated?: boolean;         // Present (and `true`) only when a cycle or depth/budget stopped expansion; omitted otherwise
   children?: CallGraphNode[];  // Next level, when expanded
-  notes?: string[];      // Only when a loaded project was never restored (see Compile Verification)
 }
 ```
 

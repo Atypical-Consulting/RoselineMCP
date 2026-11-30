@@ -511,7 +511,7 @@ searchSymbols({
 })
 ```
 
-**Returns:** `symbols` (name, fullName, kind, signature, file, line — `file` is relative to `resolvedPath`'s directory; the single-file outline instead returns name, kind, signature, line, containingType), `totalFound`, `truncated` (omitted when not capped).
+**Returns:** `symbols` (name, fullName, kind, signature, file, line — `file` is relative to `resolvedPath`'s directory; the single-file outline instead returns name, kind, signature, line, containingType), `totalFound`, `truncated` (omitted when not capped). Also `notes` when a project was never restored.
 
 #### 6. GetSymbolInfo
 
@@ -525,7 +525,7 @@ getSymbolInfo({
 })
 ```
 
-**Returns:** name, fullName, kind, signature, and (each omitted when empty/absent) modifiers, baseTypes, interfaces, documentation, definitionFile/Line, and source. Accessibility is already part of `signature`; `definitionFile` is relative to `resolvedPath`'s directory.
+**Returns:** name, fullName, kind, signature, and (each omitted when empty/absent) modifiers, baseTypes, interfaces, documentation, definitionFile/Line, and source. Accessibility is already part of `signature`; `definitionFile` is relative to `resolvedPath`'s directory. Also `notes` when a project was never restored.
 
 #### 7. FindReferences
 
@@ -535,7 +535,7 @@ Every use site of a symbol across the solution, as location + one-line snippet.
 findReferences({ project: "MyApp.Core", symbol: "GetUser", includeDefinition: false, max: 100 })
 ```
 
-**Returns:** `references` (file — relative to `resolvedPath`'s directory, line, snippet), `totalReferences`, `truncated` (omitted when not capped).
+**Returns:** `references` (file — relative to `resolvedPath`'s directory, line, snippet), `totalReferences`, `truncated` (omitted when not capped). Also `notes` when a project was never restored.
 
 #### 8. FindImplementations
 
@@ -545,7 +545,7 @@ Implementations of an interface/member, overrides of a virtual/abstract member, 
 findImplementations({ project: "MyApp.Core", symbol: "IRepository", max: 100 })
 ```
 
-**Returns:** `implementations` (symbol summaries), `totalFound`, `truncated`.
+**Returns:** `implementations` (symbol summaries), `totalFound`, `truncated`. Also `notes` when a project was never restored.
 
 #### 9. GetCallGraph
 
@@ -561,7 +561,7 @@ getCallGraph({
 })
 ```
 
-**Returns:** `callers`/`callees` trees of nodes (fullName with simple parameter-type names, file — relative to `resolvedPath`'s directory, line, truncated, children). Call GetSymbolInfo for a node's full signature.
+**Returns:** `callers`/`callees` trees of nodes (fullName with simple parameter-type names, file — relative to `resolvedPath`'s directory, line, truncated, children). Call GetSymbolInfo for a node's full signature. Also `notes` when a project was never restored.
 
 #### 10. GetTypeHierarchy
 
@@ -576,7 +576,7 @@ getTypeHierarchy({
 })
 ```
 
-**Returns:** `baseTypes`, `interfaces`, `derivedTypes` (as symbol summaries).
+**Returns:** `baseTypes`, `interfaces`, `derivedTypes` (as symbol summaries). Also `notes` when a project was never restored.
 
 #### 13. GetSymbolAtPosition
 
@@ -592,7 +592,7 @@ getSymbolAtPosition({
 })
 ```
 
-**Returns:** name, fullName, kind, signature, `isDeclaration` (whether the position sits on the symbol's own declaration), and (each omitted when empty/absent) containingType, documentation, definitionFile/Line (relative to `resolvedPath`'s directory). Line-only queries prefer declarations on the line over referenced symbols.
+**Returns:** name, fullName, kind, signature, `isDeclaration` (whether the position sits on the symbol's own declaration), and (each omitted when empty/absent) containingType, documentation, definitionFile/Line (relative to `resolvedPath`'s directory). Line-only queries prefer declarations on the line over referenced symbols. Also `notes` when a project was never restored.
 
 ### Code Editing Tools (preview by default)
 

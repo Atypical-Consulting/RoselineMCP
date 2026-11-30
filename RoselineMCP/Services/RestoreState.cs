@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 
 namespace RoselineMCP.Services;
@@ -48,34 +49,37 @@ internal static class RestoreState
     }
 
     /// <summary>
-    /// The note a read tool attaches when <paramref name="anchor"/>, or a project it depends on, is
-    /// unrestored and its declarations already miss a type; otherwise <see langword="null"/>. Without it
-    /// the answer degrades silently: an unresolved <c>CancellationToken</c> prints its <c>= default</c>
-    /// as <c>= null</c>, and references into package types are missing. Restored projects cost two file
-    /// probes; only an unrestored one is compiled, and only to declaration level.
+    /// The note a read tool attaches when a project of <paramref name="solution"/> is unrestored and
+    /// its declarations already miss a type; otherwise <see langword="null"/>. Without it the answer
+    /// degrades silently: an unresolved <c>CancellationToken</c> prints its <c>= default</c> as
+    /// <c>= null</c>, and references into package types are missing. The whole solution, because the
+    /// navigation tools answer from all of it. Restored projects cost two file probes; an unrestored
+    /// one is bound to declaration level once per compilation (cached). Never throws, except on
+    /// cancellation: a note must not fail a call that already has its answer.
     /// </summary>
     // ponytail: declaration diagnostics only, so a project that uses package types solely inside method bodies gets no note; widen to GetDiagnostics if that bites.
-    internal static async Task<List<string>?> DescribeAsync(Project anchor, CancellationToken cancellationToken)
+    internal static async Task<List<string>?> DescribeAsync(Solution solution, CancellationToken cancellationToken)
     {
-        var solution = anchor.Solution;
-        var ids = solution.GetProjectDependencyGraph()
-            .GetProjectsThatThisProjectTransitivelyDependsOn(anchor.Id)
-            .Prepend(anchor.Id);
-
         var names = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (var project in ids.Select(solution.GetProject).OfType<Project>())
+        try
         {
-            if (!project.SupportsCompilation || !IsUnrestored(project))
+            foreach (var project in solution.Projects)
             {
-                continue;
-            }
+                if (!project.SupportsCompilation || !IsUnrestored(project))
+                {
+                    continue;
+                }
 
-            var compilation = await project.GetCompilationAsync(cancellationToken).ConfigureAwait(false);
-            if (compilation is not null && compilation.GetDeclarationDiagnostics(cancellationToken)
-                    .Any(d => d.Severity == DiagnosticSeverity.Error && MissingReferenceIds.Contains(d.Id)))
-            {
-                names.Add(project.Name);
+                var compilation = await project.GetCompilationAsync(cancellationToken).ConfigureAwait(false);
+                if (compilation is not null && DeclarationsMissTypes(compilation, cancellationToken))
+                {
+                    names.Add(project.Name);
+                }
             }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
         }
 
         return names.Count == 0
@@ -84,16 +88,22 @@ internal static class RestoreState
             [
                 "Not restored (no project.assets.json, and declarations already miss types): "
                 + string.Join(", ", names)
-                + ". Run `dotnet restore`. Until then package types are unresolved, so signatures can be"
-                + " wrong (`= null` for `= default`) and references into those types are missing."
+                + ". Run `dotnet restore`. Until then package types are unresolved, so signatures in those"
+                + " projects can be wrong (`= null` for `= default`) and references into those types are missing."
             ];
     }
+
+    private static readonly ConditionalWeakTable<Compilation, StrongBox<bool>> MissesTypes = new();
+
+    private static bool DeclarationsMissTypes(Compilation compilation, CancellationToken cancellationToken) =>
+        MissesTypes.GetValue(compilation, c => new StrongBox<bool>(c.GetDeclarationDiagnostics(cancellationToken)
+            .Any(d => d.Severity == DiagnosticSeverity.Error && MissingReferenceIds.Contains(d.Id)))).Value;
 
     /// <summary>
     /// Records the restore note on a failing read, where it matters most: an unrestored project's
     /// usual symptom is <c>Symbol not found</c>. Best-effort — it never masks the original failure.
     /// </summary>
-    internal static async Task StampAsync(Exception ex, Project anchor, CancellationToken cancellationToken)
+    internal static async Task StampAsync(Exception ex, Solution solution, CancellationToken cancellationToken)
     {
         if (ex is OperationCanceledException || ex.Data is not { IsReadOnly: false } data || data.Contains(HintKey))
         {
@@ -102,14 +112,14 @@ internal static class RestoreState
 
         try
         {
-            if (await DescribeAsync(anchor, cancellationToken).ConfigureAwait(false) is [var note])
+            if (await DescribeAsync(solution, cancellationToken).ConfigureAwait(false) is [var note])
             {
                 data[HintKey] = note;
             }
         }
-        catch (Exception hintFailure) when (hintFailure is not OutOfMemoryException)
+        catch (OperationCanceledException)
         {
-            // The hint is optional; the caller is already rethrowing the failure that matters.
+            // Cancelled while building the hint: the caller is already rethrowing the failure that matters.
         }
     }
 }
