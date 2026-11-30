@@ -93,6 +93,16 @@ const reproduce = 'git clone https://github.com/Atypical-Consulting/RoselineMCP\
         <span><b>Commit</b> <code>{m.commit}</code></span>
         <span><b>Date</b> {m.generatedAt}</span>
       </div>
+
+      <div class="note" style="margin-top:1.6rem">
+        <h3>Per call, not per session</h3>
+        <p style="margin-bottom:0">These figures compare one tool response with the file it replaces. A whole agent session
+          also spends tokens on reasoning, tool schemas and round trips, so the end-to-end saving is smaller:
+          about <strong>50%</strong> on a large repo when the agent was <em>forced</em> onto the tools (a ceiling, one run),
+          about <strong>13%</strong> when the tools were merely available and the model chose for itself (one run), and
+          break-even or slightly worse on tiny files; every cell is n&nbsp;=&nbsp;1. The one experiment aimed at edit quality was inconclusive. Method and raw
+          sessions: <a href="https://github.com/Atypical-Consulting/RoselineMCP/blob/dev/docs/AGENT-BENCHMARK.md">docs/AGENT-BENCHMARK.md</a>.</p>
+      </div>
     </div>
   </section>
 
