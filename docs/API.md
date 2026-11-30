@@ -153,6 +153,13 @@ whole loaded solution.
 `.csproj` was loaded with no containing solution. The write still proceeds, but the caller is told
 the gate was partial rather than handed a false green. Pass the `.sln` path as `project` to close it.
 
+An **unrestored** project is left out of the scope, and that also sets `scopeComplete: false`. An
+unrestored project has no `project.assets.json` (a fresh git worktree, for example) and its
+before-state already misses types or names (`CS0246`, `CS0234`, `CS0012`, `CS0103`). Its errors come
+from the missing restore rather than from the change, so a note names the project and says to run
+`dotnet restore`. When every project in scope is unrestored, `compiles` is omitted rather than
+guessed (#294). An unrestored project with no packages still compiles, so it is verified as usual.
+
 #### Truncation
 
 All four tools accept `max` (default **20**) and report `omitted`. A rename that breaks a public
