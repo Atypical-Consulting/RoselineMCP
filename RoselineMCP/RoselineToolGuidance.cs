@@ -44,11 +44,28 @@ public static class RoselineToolGuidance
     /// <summary>
     /// Serves <see cref="SkillsRoot"/> over MCP: <c>skills/list</c>, <c>skills/get</c> and a
     /// <c>skill://</c> resource per file. The one place the experimental API is called.
+    /// A missing or invalid skills folder is reported on stderr and skipped: an experimental extra
+    /// must never stop the server, and with it every tool, from starting.
     /// </summary>
-    public static IMcpServerBuilder WithRoselineSkills(this IMcpServerBuilder builder)
+    public static IMcpServerBuilder WithRoselineSkills(this IMcpServerBuilder builder, string? skillsRoot = null)
     {
+        skillsRoot ??= SkillsRoot;
+        if (!Directory.Exists(skillsRoot))
+        {
+            Console.Error.WriteLine($"RoselineMCP: no bundled skills at {skillsRoot}; serving tools only.");
+            return builder;
+        }
+
+        try
+        {
 #pragma warning disable MCPEXP005 // the Skills extension (SEP-2640) is experimental in the C# SDK
-        return builder.WithSkillsFromSubdirectories(SkillsRoot);
+            return builder.WithSkillsFromSubdirectories(skillsRoot);
 #pragma warning restore MCPEXP005
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException)
+        {
+            Console.Error.WriteLine($"RoselineMCP: bundled skills skipped ({ex.Message}); serving tools only.");
+            return builder;
+        }
     }
 }

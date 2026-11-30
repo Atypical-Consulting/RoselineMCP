@@ -1221,7 +1221,9 @@ Bundled today:
 The server `instructions` name that URI. A client without native skills support can therefore still
 load the skill with a plain `resources/read`. Skills live in `RoselineMCP/Skills/<name>/SKILL.md`, one
 directory per skill, and the directory name must equal the frontmatter `name`. They are copied next to
-the binary, so the NuGet tool, the `.mcpb` and the Docker image all carry them.
+the binary, so the NuGet tool and the Docker image carry them, and the `.mcpb` gets them through
+the NuGet package it runs with `dnx`. A missing or invalid skills folder is logged to stderr and
+skipped, so it never stops the server from starting.
 `SkillsProtocolTests` checks that the instructions point at every listed skill.
 
 ## Compile Guard

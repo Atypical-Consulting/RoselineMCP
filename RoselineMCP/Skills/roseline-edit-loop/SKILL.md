@@ -37,8 +37,8 @@ Every write is compiled in memory first. `verification` tells you what happened:
 - `scopeComplete:false`: read `notes`. They say what was not compiled: a bare `.csproj` with no
   solution, a multi-targeted sibling, or a project that needs `dotnet restore`.
 
-After edits made with **any** other tool, `check_compilation{}` answers "does it still build?" in
-about a second. Use it instead of `dotnet build`.
+After edits made with **any** other tool, `check_compilation{}` answers "does it still build?" with
+compiler errors only. On a warm workspace it is much faster than `dotnet build`, so use it instead.
 
 ## 5. Fix diagnostics
 

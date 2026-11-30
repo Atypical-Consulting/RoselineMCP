@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Extensions.Skills;
 using ModelContextProtocol.Protocol;
@@ -30,7 +31,8 @@ public class SkillsProtocolTests : McpProtocolTestBase
     {
         var result = await Client.ReadResourceAsync(EditLoopUri, cancellationToken: TestContext.Current.CancellationToken);
 
-        var text = result.Contents.OfType<TextResourceContents>().Single().Text;
+        // Windows checkouts may carry CRLF; the frontmatter is what matters, not the line endings.
+        var text = result.Contents.OfType<TextResourceContents>().Single().Text.ReplaceLineEndings("\n");
         text.ShouldStartWith("---\nname: roseline-edit-loop\n");
     }
 
@@ -42,7 +44,38 @@ public class SkillsProtocolTests : McpProtocolTestBase
         listing.ShouldNotBeEmpty();
         foreach (var skill in listing)
         {
-            RoselineToolGuidance.Instructions.ShouldContain(skill.Uri);
+            Client.ServerInstructions.ShouldNotBeNull();
+            Client.ServerInstructions.ShouldContain(skill.Uri);
+        }
+    }
+}
+
+/// <summary>A missing or invalid skills folder must never stop the server, and every tool, from starting.</summary>
+public class SkillsStartupTests
+{
+    [Fact]
+    public void Missing_Skills_Folder_Is_Skipped()
+    {
+        var missing = Path.Combine(Path.GetTempPath(), "roseline-no-skills", Guid.NewGuid().ToString("n"));
+
+        Should.NotThrow(() => new ServiceCollection()
+            .AddMcpServer().WithRoselineSkills(missing));
+    }
+
+    [Fact]
+    public void Invalid_Skill_Is_Skipped()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "roseline-bad-skills", Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(Path.Combine(root, "broken"));
+        File.WriteAllText(Path.Combine(root, "broken", "SKILL.md"), "no frontmatter here");
+        try
+        {
+            Should.NotThrow(() => new ServiceCollection()
+                .AddMcpServer().WithRoselineSkills(root));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
         }
     }
 }

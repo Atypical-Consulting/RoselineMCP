@@ -127,7 +127,8 @@
     </None>
     <!-- Bundled Agent Skills, read from AppContext.BaseDirectory at startup; packed into the tool
          like appsettings.json. -->
-    <None Update="Skills/**" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Skills/**/*.md" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Skills/**/._*" CopyToOutputDirectory="Never" />
     <None Update="appsettings.*.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
