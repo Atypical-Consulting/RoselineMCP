@@ -50,7 +50,6 @@
 - [Compile guard](#compile-guard)
 - [Security](#security)
 - [Documentation](#documentation)
-- [Roadmap](#roadmap)
 - [Contributing](#contributing)
 - [License](#license)
 - [Acknowledgments](#acknowledgments)
@@ -1032,17 +1031,6 @@ adds no extra dependency. Spans are logged exclusively through the existing `ILo
 which is already routed to stderr — never to stdout (the MCP JSON-RPC channel) — and nothing is
 ever sent over the network; when the flag is off (the default), no listener is registered and the
 spans cost essentially nothing.
-
-## Roadmap
-
-- [ ] Additional analyzer rule sets (SonarAnalyzer, FxCop)
-- [ ] Auto-fix suggestions with confidence scoring
-- [ ] CI/CD integration for automated analysis pipelines
-- [ ] Multi-solution support in a single session
-- [ ] Incremental analysis (only changed files)
-- [ ] Custom analyzer rule configuration via MCP
-
-> Want to contribute? Pick any roadmap item and open a PR!
 
 ## Documentation
 
