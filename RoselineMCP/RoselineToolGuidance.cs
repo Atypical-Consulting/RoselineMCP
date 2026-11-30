@@ -27,5 +27,15 @@ internal static class RoselineToolGuidance
         (`get_symbol_info` with `includeSource: true` covers that too). Most tools take an optional `project`
         (a project name, directory, or `.csproj`/`.sln` path); omit it and the solution/project is
         auto-discovered from the **server's** working directory — check `resolvedPath` if you work in a worktree.
+
+        When you change C# code:
+        - In a git worktree or any second checkout, pass the absolute `.sln`/`.csproj` path as `project`.
+          Without it the server resolves its own checkout, and a write there is refused.
+        - `edit_member`, `rename_symbol` and `apply_fixes` compile the change in memory before writing and
+          refuse it if it adds compiler errors. They only preview until you pass `previewOnly: false`.
+          A write that returns `applied: true` with `scopeComplete: true` needs no `dotnet build` after it.
+        - In `verification`, `introduced` errors are yours (the write was refused); `preexisting` ones
+          were already there, so leave them alone. After edits made with other tools, run
+          `check_compilation` instead of `dotnet build`.
         """;
 }
