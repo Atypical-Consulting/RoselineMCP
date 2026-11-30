@@ -21,8 +21,11 @@ cd "$work"
 printf '{"sdk":{"version":"%s","rollForward":"disable"}}' "$sdk10" > global.json
 echo "SDK in use: $(dotnet --version)"
 
-dotnet tool install RoselineMCP --tool-path ./tools --add-source "$pkg_dir" --prerelease
-dll="$(ls -d "$work"/tools/.store/roselinemcp/*/roselinemcp/*/tools/net10.0/any)/RoselineMCP.dll"
+# Pin the exact local version: in CI's shallow clone MinVer stamps something like 1.1.0-alpha.0,
+# and an unpinned install would happily take the higher (net11.0-only) release from nuget.org.
+ver="$(unzip -p "$pkg" RoselineMCP.nuspec | sed -n 's:.*<version>\(.*\)</version>.*:\1:p')"
+dotnet tool install RoselineMCP --tool-path ./tools --add-source "$pkg_dir" --version "$ver"
+dll="$work/tools/.store/roselinemcp/$ver/roselinemcp/$ver/tools/net10.0/any/RoselineMCP.dll"
 
 mkdir sample && cp global.json sample/ && cd sample
 dotnet new console -n Sample -o . >/dev/null
