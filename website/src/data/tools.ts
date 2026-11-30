@@ -94,7 +94,7 @@ export const tools: Tool[] = [
     name: 'check_compilation', title: 'Check Compilation', group: 'Diagnostics & fixes', kind: 'diagnostics',
     summary: 'Does this compile right now, and what broke? Compiler errors only, in under a second on a warm workspace — the replacement for `dotnet build` in an edit loop.',
     params: 'project?, max?',
-    returns: 'resolvedPath, compiles, errors[], omitted?, scope[], scopeComplete, notes[]',
+    returns: 'resolvedPath, compiles? (omitted when every project in scope is unrestored), errors[], omitted?, scope[], scopeComplete, notes[] (names any unrestored project left out of the verdict)',
   },
   {
     name: 'suggest_fix_examples', title: 'Suggest Fix Examples', group: 'Diagnostics & fixes', kind: 'diagnostics',

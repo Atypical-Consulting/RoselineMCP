@@ -9,7 +9,7 @@ const kindLabel: Record<string, string> = { read: 'read-only', write: 'write · 
 const groupBlurb: Record<string, string> = {
   'Code navigation': 'Return precise structure instead of source — the token-saving surface.',
   'Code editing': 'Emit a member-level diff, never a whole-file rewrite. Preview by default.',
-  'Diagnostics & fixes': 'The original surface: analyze a solution and apply automated fixes.',
+  'Diagnostics & fixes': 'Analyze and auto-fix (the original surface), check that it still compiles, and find clean examples for what no fixer can repair.',
 };
 ---
 <Base title="Tool reference — RoselineMCP" active="tools"
@@ -28,7 +28,8 @@ const groupBlurb: Record<string, string> = {
           directory — the one your MCP client launched RoselineMCP in —
           not yours. They differ whenever you work in a git worktree (e.g. <code>.claude/worktrees/&lt;name&gt;</code>),
           which sits below the discovery walk's reach, so
-          an omitted <code>project</code> resolves the <strong>main checkout</strong> instead. Two
+          an omitted <code>project</code> resolves the <strong>main checkout</strong> instead (on a read; a write is refused, see
+          below). Two
           checkouts of one repo are otherwise indistinguishable in a response, so every tool with an
           optional <code>project</code> returns <code>resolvedPath</code> —
           the absolute <code>.sln</code>/<code>.csproj</code> that actually answered: the <code>.sln</code> when the
@@ -49,7 +50,16 @@ const groupBlurb: Record<string, string> = {
           bounded by <code>RoselineMCP:ConfirmDestructiveWritesTimeout</code> (default 5 minutes), after which
           the call returns a preview rather than writing or hanging. That
           confirmation can be switched off for unattended hosts
-          with <code>RoselineMCP:ConfirmDestructiveWrites=false</code>, leaving <code>previewOnly: false</code> as the only guard.</p>
+          with <code>RoselineMCP:ConfirmDestructiveWrites=false</code>, leaving the explicit <code>previewOnly: false</code> and the
+          write-target check below as the guards.</p>
+        <p style="margin:.8rem 0 0">Every write is <strong>compile-verified</strong> first: the candidate change is compiled in memory and
+          refused (<code>applied: false</code>, nothing written, the diff and the introduced errors returned) when it introduces a
+          compiler error. Pre-existing errors do not block it, and a project that was never restored is left out of the verdict
+          and named in a note. <code>allowIntroducedErrors: true</code> is the override.</p>
+        <p style="margin:.8rem 0 0"><strong>Write-target ambiguity is refused.</strong> A write (<code>previewOnly: false</code>)
+          whose <code>project</code> is not an absolute path (omitted, a bare name, a relative path) fails with a <code>ValidationError</code> when
+          the resolved checkout is, or has, a linked git worktree, before anything is resolved, elicited or written. Reads and
+          previews are untouched; an absolute <code>project</code> is never refused. The operator switch above does not reach this check.</p>
       </div>
 
       <div class="note" style="margin:1.6rem 0">
@@ -118,6 +128,8 @@ const groupBlurb: Record<string, string> = {
   </section>
 
   <style>
+    /* Long config keys (RoselineMCP:ConfirmDestructiveWritesTimeout) must wrap on a phone, not widen the page. */
+    .note code { overflow-wrap: anywhere; }
     /* response-envelope callout */
     .envelope { background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--teal);
       border-radius: 12px; padding: 1.15rem 1.3rem; margin: 1.6rem 0 2.4rem; box-shadow: var(--shadow); }
