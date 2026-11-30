@@ -96,6 +96,7 @@ across the solution."* Prefer a pinned NuGet install or Docker? See
 - [x] **Comprehensive analysis & auto-fix** -- diagnostics across a solution (Roslyn + Roslynator) with automated fixes and reviewable patches.
 - [x] **Read-only by default** -- the seven navigation tools and the diagnostics/patch tools never touch disk; the three write tools require an explicit `previewOnly: false`.
 - [x] **Compile guard (opt-in)** -- a `PostToolUse` hook that puts the compiler's verdict behind **every** file write, not just RoselineMCP's own -- see [Compile guard](#compile-guard) below.
+- [x] **Agent Skill over MCP (experimental)** -- serves a `roseline-edit-loop` skill (locate → edit → verify → fix) as `skill://roseline-edit-loop/SKILL.md` through the MCP Skills extension (SEP-2640); the server instructions point at it, so any client that reads MCP resources can load it.
 - [x] **Works with your client** -- Claude Desktop, VS Code (Copilot / MCP), Cursor. Install via `dnx`, NuGet global tool, or Docker.
 - [x] **Honest, reproducible benchmark** -- run it against your own solution: `dotnet run --project RoselineMCP.TokenBenchmark -c Release`.
 

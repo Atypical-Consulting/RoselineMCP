@@ -205,6 +205,16 @@ The application uses a dependency injection-based service architecture with clea
 - **Error Resilience**: All tools return the failure envelope (`ok: false`) with error details, never
   throwing to the MCP layer
 - **Streaming Prevention**: Stderr logging ensures clean stdio communication for MCP protocol
+- **Agent Skills over MCP (experimental, SEP-2640)**: `RoselineMCP/Skills/<name>/SKILL.md` (the
+  directory name must equal the frontmatter `name`) are copied next to the binary and served by
+  `RoselineToolGuidance.WithRoselineSkills()`. That is the only call to the experimental
+  `WithSkillsFromSubdirectories`, so `MCPEXP005` is suppressed in exactly one place, and
+  `Program.cs` and the protocol test host both use it. The server `instructions` point at each
+  skill's `skill://…/SKILL.md`, so a client without native skills support can still read the skill
+  as a plain resource. `SkillsProtocolTests` pins the pointer against every listed skill: adding a
+  skill without naming it in `RoselineToolGuidance.Instructions` is a red test. Measured 2026-11-30
+  (one live `claude -p` run, n = 1): Claude Code did not read the skill on a trivial edit, so treat
+  any token or quality effect as unproven until a benchmark shows one
 
 ## Common Commands
 
@@ -478,6 +488,8 @@ dotnet test --report-xunit-html --report-xunit-html-filename test-results.html
 
 ### Core MCP and Hosting
 - **ModelContextProtocol** (2.4.0): MCP server implementation
+- **ModelContextProtocol.Extensions.Skills** (2.4.0): Agent Skills over MCP (SEP-2640, experimental).
+  Bump it together with ModelContextProtocol
 - **Microsoft.Extensions.Hosting**: Application hosting and DI
 - **Microsoft.Extensions.DependencyInjection**: Service registration
 
