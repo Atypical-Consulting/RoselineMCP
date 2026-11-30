@@ -43,7 +43,8 @@ const guardHook = `{
 
 // A real edit_member response, captured on a two-file sample project (Shop: OrderService + Cart):
 // the edit adds a required parameter to Checkout, which breaks the one caller. Trimmed of `patch`,
-// `project` and `resolvedPath` only; every field shown is verbatim. `s` = the steps that light it.
+// `project` and `resolvedPath`, of each diagnostic's `project`/`column`/`severity` and of
+// verification's `notes`; the values shown are verbatim. `s` = the steps that light it.
 const refusal: { t: string; s?: string }[] = [
   { t: '{ "ok": true, "data": {' },
   { t: '  "target": "Shop.OrderService.Checkout",' },
@@ -190,7 +191,7 @@ static IHostBuilder CreateHostBuilder(string[] args) =>
 
             <div class="roseline" aria-hidden="true">
               <span class="rl-node mono">search_symbols</span>
-              <span class="rl-meter mono" data-meter data-from={programCs.wholeFile.tokens} data-to={programCs.tool.tokens}>{fmt(programCs.wholeFile.tokens)}</span>
+              <span class="rl-meter mono" data-meter data-from={programCs.wholeFile.tokens} data-to={programCs.tool.tokens}>{fmt(programCs.wholeFile.tokens)} → {fmt(programCs.tool.tokens)}</span>
               <span class="rl-unit mono">tokens</span>
             </div>
 
@@ -231,9 +232,9 @@ static IHostBuilder CreateHostBuilder(string[] args) =>
         <div class="honest" data-rv>
           <h3>Per call is not per session.</h3>
           <dl>
-            <div><dt class="mono">~50%</dt><dd>fewer tokens end to end when the agent was <em>forced</em> onto the tools, on a large repo. A ceiling.</dd></div>
+            <div><dt class="mono">~50%</dt><dd>fewer tokens end to end when the agent was <em>forced</em> onto the tools, on a large repo. A ceiling, one run (n&nbsp;=&nbsp;1).</dd></div>
             <div><dt class="mono">~13%</dt><dd>with the tools merely available and the model choosing for itself. One run (n&nbsp;=&nbsp;1).</dd></div>
-            <div><dt class="mono">±0</dt><dd>on tiny files: reading 30 lines is already cheap, so it breaks even.</dd></div>
+            <div><dt class="mono">~0</dt><dd>on tiny files: reading 30 lines is already cheap, so it breaks even or does slightly worse.</dd></div>
           </dl>
           <p class="muted small">From the <a href="https://github.com/Atypical-Consulting/RoselineMCP/blob/dev/docs/AGENT-BENCHMARK.md">end-to-end agent benchmark</a>. It
             measures cost only; the one quality experiment was inconclusive.</p>
@@ -314,7 +315,7 @@ static IHostBuilder CreateHostBuilder(string[] args) =>
           <figcaption class="mono">edit_member · real response, sample project</figcaption>
           <pre class="json mono" data-json>{refusal.map((l) => <span class="jl" data-s={l.s}>{l.t}</span>)}</pre>
           <p class="w-cap">Adding a required <code>coupon</code> parameter to <code>Checkout</code> breaks its one
-            caller in <code>Cart.cs</code>. Trimmed of the diff; the fields shown are verbatim.</p>
+            caller in <code>Cart.cs</code>. Trimmed of the diff and a few fields; the values shown are verbatim.</p>
         </figure>
       </div>
     </section>
@@ -431,13 +432,13 @@ static IHostBuilder CreateHostBuilder(string[] args) =>
     const root = document.documentElement;
     const syncMotion = () => root.classList.toggle('motion-ok', !reduce.matches);
     syncMotion();
-    reduce.addEventListener('change', syncMotion);
 
     const clamp = (v: number) => Math.min(1, Math.max(0, v));
     const ease = (t: number) => 1 - Math.pow(1 - t, 3);
     const scenes = Array.from(document.querySelectorAll<HTMLElement>('[data-scene]'));
     const meter = document.querySelector<HTMLElement>('[data-meter]');
     const fmt = (n: number) => n.toLocaleString('en-US');
+    const meterFinal = meter?.textContent ?? '';
 
     let queued = false;
     const update = () => {
@@ -463,6 +464,13 @@ static IHostBuilder CreateHostBuilder(string[] args) =>
       }
     };
     const queue = () => { if (!queued) { queued = true; requestAnimationFrame(update); } };
+    // Reduced motion switched on mid-scroll: drop the driven values so the CSS finished state shows.
+    reduce.addEventListener('change', () => {
+      syncMotion();
+      if (!reduce.matches) return queue();
+      for (const s of scenes) { s.style.removeProperty('--p'); s.style.removeProperty('--e'); }
+      if (meter) meter.textContent = meterFinal;
+    });
     window.addEventListener('scroll', queue, { passive: true });
     window.addEventListener('resize', queue);
     update();
@@ -530,8 +538,8 @@ static IHostBuilder CreateHostBuilder(string[] args) =>
     .hero-actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.5rem; }
 
     /* ── THE FOLD (peak) ── */
-    .fold { padding: 0; --p: 0; --e: 0; }
-    :global(.motion-ok) .fold { height: 280vh; }
+    .fold { padding: 0; --p: 0; --e: 1; }
+    :global(.motion-ok) .fold { height: 280vh; --e: 0; }
     .fold-stage { padding: 3.6rem 0; }
     :global(.motion-ok) .fold-stage { position: sticky; top: var(--chrome); min-height: calc(100svh - var(--chrome)); display: grid; align-items: center; padding: 2.6rem 0 1.6rem; }
     .showcase-head { margin-bottom: 1.4rem; max-width: min(66ch, calc(50% - 2.5rem)); }
@@ -674,7 +682,6 @@ static IHostBuilder CreateHostBuilder(string[] args) =>
       .cards li:nth-child(odd) { transform: none; }
       .orow { opacity: 1; transform: none; }
       .rl-meter { font-size: 1.05rem; white-space: nowrap; }
-      .rl-meter::after { content: " → 120"; }
     }
 
     /* ── Tablet ── */
@@ -708,7 +715,7 @@ static IHostBuilder CreateHostBuilder(string[] args) =>
       .bar-row .bar { grid-column: 1 / -1; grid-row: 2; }
       .honest dl { grid-template-columns: 1fr; }
       .rz-l { justify-items: start; text-align: left; grid-auto-flow: column; justify-content: start; gap: 1.6rem; margin-bottom: 1.2rem; }
-      .w-resp { position: static; order: -1; margin-bottom: 1.2rem; }
+      .w-resp { position: static; margin-top: 1.2rem; }
       .step { opacity: 1; padding-bottom: 1.4rem; }
       .c-left { display: none; }
       .c-line { display: none; }

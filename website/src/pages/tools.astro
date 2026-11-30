@@ -58,7 +58,7 @@ const groupBlurb: Record<string, string> = {
           and named in a note. <code>allowIntroducedErrors: true</code> is the override.</p>
         <p style="margin:.8rem 0 0"><strong>Write-target ambiguity is refused.</strong> A write (<code>previewOnly: false</code>)
           whose <code>project</code> is not an absolute path (omitted, a bare name, a relative path) fails with a <code>ValidationError</code> when
-          the resolved checkout is, or has, a linked git worktree, before anything is resolved, elicited or written. Reads and
+          the resolved checkout is, or has, a linked git worktree, before anything is elicited or written. Reads and
           previews are untouched; an absolute <code>project</code> is never refused. The operator switch above does not reach this check.</p>
       </div>
 
