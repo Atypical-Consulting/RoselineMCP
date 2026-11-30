@@ -2,5 +2,13 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "local>Atypical-Consulting/.github:renovate-ci"
+  ],
+  "packageRules": [
+    {
+      "description": "The net10.0 MSBuild compile references stay below 18.10, the first line without a net10.0 asset. See RoselineMCP.csproj.",
+      "matchPackageNames": ["Microsoft.Build", "Microsoft.Build.Framework", "Microsoft.Build.Utilities.Core", "Microsoft.Build.Tasks.Core", "Microsoft.NET.StringTools"],
+      "matchCurrentVersion": "/^18\\.[789]\\./",
+      "allowedVersions": "<18.10.0"
+    }
   ]
 }
