@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using RoselineMCP;
 using RoselineMCP.Configuration;
 using RoselineMCP.Diagnostics;
 using RoselineMCP.Guard;
@@ -175,7 +176,8 @@ static IHostBuilder CreateHostBuilder(string[] args) =>
                 .WithStreamServerTransport(
                     clientDisconnect.Wrap(Console.OpenStandardInput()),
                     Console.OpenStandardOutput())
-                .WithToolsFromAssembly();
+                .WithToolsFromAssembly()
+                .WithRoselineSkills();
 
             // Add Core Services
             services.AddSingleton<IMSBuildService, MSBuildService>();

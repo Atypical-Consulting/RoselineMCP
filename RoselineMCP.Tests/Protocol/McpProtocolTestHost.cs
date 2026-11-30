@@ -102,7 +102,8 @@ internal sealed class McpProtocolTestHost : IAsyncDisposable
                 // SDK's AssemblyVersion default) so the handshake tested here is the shipped one.
                 .AddMcpServer(options => options.ServerInfo = RoselineServerInfo.Create())
                 .WithStreamServerTransport(clientToServer.Reader.AsStream(), serverToClient.Writer.AsStream())
-                .WithToolsFromAssembly(typeof(AnalyzeSolutionTool).Assembly);
+                .WithToolsFromAssembly(typeof(AnalyzeSolutionTool).Assembly)
+                .WithRoselineSkills();
 
             // Mirrors Program.cs, which binds this so it's injectable via IOptions<RoselineMcpOptions> on
             // every tool method. Registering it here (even with defaults) keeps the resulting tool JSON

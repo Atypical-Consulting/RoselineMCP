@@ -1,3 +1,6 @@
+using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol.Extensions.Skills;
+
 namespace RoselineMCP;
 
 /// <summary>
@@ -6,7 +9,7 @@ namespace RoselineMCP;
 /// RoselineMCP's structural tools over reading whole files. Without it the model defaults to
 /// <c>Read</c>/<c>Grep</c> and never exercises the token savings these tools exist to provide.
 /// </summary>
-internal static class RoselineToolGuidance
+public static class RoselineToolGuidance
 {
     public const string Instructions =
         """
@@ -27,5 +30,25 @@ internal static class RoselineToolGuidance
         (`get_symbol_info` with `includeSource: true` covers that too). Most tools take an optional `project`
         (a project name, directory, or `.csproj`/`.sln` path); omit it and the solution/project is
         auto-discovered from the **server's** working directory — check `resolvedPath` if you work in a worktree.
+
+        Before changing C# code, read the MCP resource skill://roseline-edit-loop/SKILL.md: the
+        locate → edit → verify → fix loop, and how to read a write's `verification`.
         """;
+
+    /// <summary>
+    /// Where the bundled Agent Skills live (SEP-2640): one sub-directory per skill, copied next to the
+    /// binary. Served as <c>skill://</c> resources; the instructions above point at the one that matters.
+    /// </summary>
+    public static string SkillsRoot => Path.Combine(AppContext.BaseDirectory, "Skills");
+
+    /// <summary>
+    /// Serves <see cref="SkillsRoot"/> over MCP: <c>skills/list</c>, <c>skills/get</c> and a
+    /// <c>skill://</c> resource per file. The one place the experimental API is called.
+    /// </summary>
+    public static IMcpServerBuilder WithRoselineSkills(this IMcpServerBuilder builder)
+    {
+#pragma warning disable MCPEXP005 // the Skills extension (SEP-2640) is experimental in the C# SDK
+        return builder.WithSkillsFromSubdirectories(SkillsRoot);
+#pragma warning restore MCPEXP005
+    }
 }
