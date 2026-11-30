@@ -30,6 +30,9 @@ public class VerificationService : IVerificationService, IDisposable
     /// <summary>Maximum number of cached per-project diagnostic sets before the least-recently-used one is evicted.</summary>
     internal const int MaxCacheEntries = 16;
 
+    /// <summary>Missing type, namespace, assembly or name: what an unrestored package reference produces.</summary>
+    private static readonly HashSet<string> MissingReferenceIds = ["CS0246", "CS0234", "CS0012", "CS0103"];
+
     private static readonly StringComparer PathComparer =
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
@@ -99,6 +102,34 @@ public class VerificationService : IVerificationService, IDisposable
                 + "verification did not compile.");
         }
 
+        // #294: a project whose packages were never restored (a fresh git worktree) loads without its
+        // package references, so every use of a package type is an error. Counted, that noise reads
+        // as `compiles: false`; diffed, it yields bogus `resolved` entries and can invent an
+        // `introduced` one that refuses a valid write. Such a project is left out of the verdict and
+        // named instead. "Unrestored" alone is not enough: a project with no packages compiles fine
+        // without a restore, so the before-state must also already miss a type or assembly.
+        var unrestored = new List<Project>();
+        foreach (var project in scope.Select((baseline ?? candidate).GetProject).OfType<Project>())
+        {
+            if (project.SupportsCompilation
+                && IsUnrestored(project)
+                && (await ErrorsForProjectAsync(project, cancellationToken)).Any(e => MissingReferenceIds.Contains(e.Id)))
+            {
+                unrestored.Add(project);
+            }
+        }
+        if (unrestored.Count > 0)
+        {
+            scope = scope.Except(unrestored.Select(p => p.Id)).ToList();
+            scopeComplete = false;
+            notes.Add(
+                "Not verified: "
+                + string.Join(", ", unrestored.Select(p => p.Name).Order(StringComparer.Ordinal))
+                + " has no project.assets.json and already misses types, so its packages were never restored"
+                + " (run `dotnet restore`)."
+                + " Its compiler errors would be noise, so it was left out of this verdict.");
+        }
+
         var verdict = new VerificationVerdict
         {
             Scope = scope.Select(id => candidate.GetProject(id)?.Name ?? id.ToString())
@@ -109,7 +140,10 @@ public class VerificationService : IVerificationService, IDisposable
         };
 
         var candidateErrors = await CollectErrorsAsync(candidate, scope, baseDirectory, cancellationToken);
-        verdict.Compiles = candidateErrors.Count == 0;
+
+        // Nothing left to compile because every project in scope was unrestored: claiming either
+        // verdict would be a guess, so `compiles` is omitted (its documented "no compilation" state).
+        verdict.Compiles = scope.Count == 0 && unrestored.Count > 0 ? null : candidateErrors.Count == 0;
 
         if (baseline is null)
         {
@@ -135,6 +169,32 @@ public class VerificationService : IVerificationService, IDisposable
     /// same error; a key that carried its position would call it introduced <em>and</em> the original
     /// resolved, and refuse a write for a break the edit never made.
     /// </summary>
+    /// <summary>
+    /// Whether an MSBuild-loaded project was never restored: no <c>project.assets.json</c> one or two
+    /// levels above its intermediate assembly (<c>obj/&lt;config&gt;/&lt;tfm&gt;/</c>, or the artifacts
+    /// layout's <c>obj/&lt;project&gt;/&lt;pivot&gt;/</c>). In-memory projects have no intermediate
+    /// path and are never reported.
+    /// </summary>
+    // ponytail: a custom BaseIntermediateOutputPath elsewhere, or a packages.config project, reads as unrestored; read MSBuild's ProjectAssetsFile if that bites.
+    private static bool IsUnrestored(Project project)
+    {
+        var directory = Path.GetDirectoryName(project.CompilationOutputInfo.AssemblyPath);
+        if (string.IsNullOrEmpty(directory))
+        {
+            return false;
+        }
+
+        for (var level = 0; level < 2 && (directory = Path.GetDirectoryName(directory)) is not null; level++)
+        {
+            if (File.Exists(Path.Combine(directory, "project.assets.json")))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private static (string Project, string File, string Id, string Message) KeyOf(DiagnosticDetail detail) =>
         (detail.Project, detail.File, detail.Id, detail.Message);
 
