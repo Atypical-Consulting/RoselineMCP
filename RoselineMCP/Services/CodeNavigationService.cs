@@ -103,6 +103,7 @@ public class CodeNavigationService : ICodeNavigationService
             {
                 Project = loaded.Project.Name,
                 ResolvedPath = loaded.ResolvedPath,
+                Notes = await RestoreState.DescribeAsync(loaded.Solution, cancellationToken),
                 Query = query,
                 File = file,
                 TotalFound = ordered.Count,
@@ -115,6 +116,7 @@ public class CodeNavigationService : ICodeNavigationService
             // Name the checkout that answered, so the failure envelope can tell
             // "the symbol is not here" apart from "you asked the wrong checkout".
             ResolvedPathStamp.Stamp(ex, loaded);
+            await RestoreState.StampAsync(ex, loaded.Solution, cancellationToken);
             throw;
         }
     }
@@ -238,6 +240,7 @@ public class CodeNavigationService : ICodeNavigationService
             var response = new SymbolInfoResponse
             {
                 ResolvedPath = loaded.ResolvedPath,
+                Notes = await RestoreState.DescribeAsync(loaded.Solution, cancellationToken),
                 Name = resolved.Name,
                 FullName = resolved.ToDisplayString(SymbolResolver.FullNameFormat),
                 Kind = SymbolResolver.KindOf(resolved),
@@ -280,6 +283,7 @@ public class CodeNavigationService : ICodeNavigationService
             // Name the checkout that answered, so the failure envelope can tell
             // "the symbol is not here" apart from "you asked the wrong checkout".
             ResolvedPathStamp.Stamp(ex, loaded);
+            await RestoreState.StampAsync(ex, loaded.Solution, cancellationToken);
             throw;
         }
     }
@@ -351,6 +355,7 @@ public class CodeNavigationService : ICodeNavigationService
             return new SymbolAtPositionResponse
             {
                 ResolvedPath = loaded.ResolvedPath,
+                Notes = await RestoreState.DescribeAsync(loaded.Solution, cancellationToken),
                 Name = symbol.Name,
                 FullName = symbol.ToDisplayString(SymbolResolver.FullNameFormat),
                 Kind = SymbolResolver.KindOf(symbol),
@@ -369,6 +374,7 @@ public class CodeNavigationService : ICodeNavigationService
             // Name the checkout that answered, so the failure envelope can tell
             // "the symbol is not here" apart from "you asked the wrong checkout".
             ResolvedPathStamp.Stamp(ex, loaded);
+            await RestoreState.StampAsync(ex, loaded.Solution, cancellationToken);
             throw;
         }
     }
@@ -516,6 +522,7 @@ public class CodeNavigationService : ICodeNavigationService
             return new ReferencesResponse
             {
                 ResolvedPath = loaded.ResolvedPath,
+                Notes = await RestoreState.DescribeAsync(loaded.Solution, cancellationToken),
                 Symbol = resolved.Name,
                 FullName = resolved.ToDisplayString(SymbolResolver.FullNameFormat),
                 TotalReferences = ordered.Count,
@@ -528,6 +535,7 @@ public class CodeNavigationService : ICodeNavigationService
             // Name the checkout that answered, so the failure envelope can tell
             // "the symbol is not here" apart from "you asked the wrong checkout".
             ResolvedPathStamp.Stamp(ex, loaded);
+            await RestoreState.StampAsync(ex, loaded.Solution, cancellationToken);
             throw;
         }
     }
@@ -604,6 +612,7 @@ public class CodeNavigationService : ICodeNavigationService
             return new ImplementationsResponse
             {
                 ResolvedPath = loaded.ResolvedPath,
+                Notes = await RestoreState.DescribeAsync(loaded.Solution, cancellationToken),
                 Symbol = resolved.Name,
                 FullName = resolved.ToDisplayString(SymbolResolver.FullNameFormat),
                 Kind = SymbolResolver.KindOf(resolved),
@@ -617,6 +626,7 @@ public class CodeNavigationService : ICodeNavigationService
             // Name the checkout that answered, so the failure envelope can tell
             // "the symbol is not here" apart from "you asked the wrong checkout".
             ResolvedPathStamp.Stamp(ex, loaded);
+            await RestoreState.StampAsync(ex, loaded.Solution, cancellationToken);
             throw;
         }
     }
@@ -647,6 +657,7 @@ public class CodeNavigationService : ICodeNavigationService
             var response = new CallGraphResponse
             {
                 ResolvedPath = loaded.ResolvedPath,
+                Notes = await RestoreState.DescribeAsync(loaded.Solution, cancellationToken),
                 Method = methodSymbol.Name,
                 // Parameter-qualified (with simple parameter-type names) to match the node keys used for
                 // cycle detection below.
@@ -681,6 +692,7 @@ public class CodeNavigationService : ICodeNavigationService
             // Name the checkout that answered, so the failure envelope can tell
             // "the symbol is not here" apart from "you asked the wrong checkout".
             ResolvedPathStamp.Stamp(ex, loaded);
+            await RestoreState.StampAsync(ex, loaded.Solution, cancellationToken);
             throw;
         }
     }
@@ -830,6 +842,7 @@ public class CodeNavigationService : ICodeNavigationService
             var response = new TypeHierarchyResponse
             {
                 ResolvedPath = loaded.ResolvedPath,
+                Notes = await RestoreState.DescribeAsync(loaded.Solution, cancellationToken),
                 Type = namedType.Name,
                 FullName = namedType.ToDisplayString(SymbolResolver.FullNameFormat),
                 Direction = normalizedDirection
@@ -885,6 +898,7 @@ public class CodeNavigationService : ICodeNavigationService
             // Name the checkout that answered, so the failure envelope can tell
             // "the symbol is not here" apart from "you asked the wrong checkout".
             ResolvedPathStamp.Stamp(ex, loaded);
+            await RestoreState.StampAsync(ex, loaded.Solution, cancellationToken);
             throw;
         }
     }

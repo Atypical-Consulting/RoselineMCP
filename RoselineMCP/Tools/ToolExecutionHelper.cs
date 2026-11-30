@@ -799,7 +799,9 @@ internal static class ToolExecutionHelper
             // the failure happened before anything was resolved, which must stay *absent* on the
             // wire rather than "". Surfaced even for InternalError: the message is scrubbed, the
             // path is not secret — the same absolute path rides every success response.
-            ResolvedPath = ResolvedPathStamp.Read(ex)
+            ResolvedPath = ResolvedPathStamp.Read(ex),
+            // A read that failed on a never-restored project says so (RestoreState.StampAsync).
+            Hint = ex.Data?[RestoreState.HintKey] as string
         });
     }
 

@@ -41,4 +41,12 @@ public class SymbolSearchResponse
     /// <summary>The matching symbols (capped at the requested maximum).</summary>
     [JsonPropertyName("symbols")]
     public List<SymbolSummary> Symbols { get; set; } = new();
+
+    /// <summary>
+    /// Warnings about how far this answer can be trusted — today, a project that was never restored
+    /// (<c>dotnet restore</c>), whose package types are unresolved. Omitted when there is nothing to say.
+    /// </summary>
+    [JsonPropertyName("notes")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? Notes { get; set; }
 }

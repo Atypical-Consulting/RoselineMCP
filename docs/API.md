@@ -160,6 +160,13 @@ from the missing restore rather than from the change, so a note names the projec
 `dotnet restore`. When every project in scope is unrestored, `compiles` is omitted rather than
 guessed (#294). An unrestored project with no packages still compiles, so it is verified as usual.
 
+The seven navigation tools name the same state in a `notes` array, omitted when there is nothing to
+say, and in `error.hint` when the call fails. There the check covers every project in the loaded
+solution, because the answers do, and reads declaration diagnostics only (signatures and `using`
+directives), once per compilation: a project that uses package types only inside method bodies gets
+no note. Without the note an unrestored project answers quietly wrong: an unresolved
+`CancellationToken` prints its `= default` as `= null`, and references into package types are missing.
+
 #### Truncation
 
 All four tools accept `max` (default **20**) and report `omitted`. A rename that breaks a public
@@ -867,6 +874,7 @@ At least one of `query` or `file` is required (otherwise `ValidationError`).
     file: string | null;      // Relative to resolvedPath's directory, forward slashes (e.g. "RoselineMCP/Services/Foo.cs")
     line: number | null;      // 1-based
   }>;
+  notes?: string[];      // Only when a loaded project was never restored (see Compile Verification)
 }
 ```
 
@@ -908,6 +916,7 @@ Declaration metadata, signature, and (optionally) the source of a single symbol.
   definitionFile?: string;     // Relative to resolvedPath's directory, forward slashes; omitted when unknown
   definitionLine?: number;     // 1-based; omitted when unknown
   source?: string;             // Present only when includeSource is true
+  notes?: string[];      // Only when a loaded project was never restored (see Compile Verification)
 }
 ```
 
@@ -944,6 +953,7 @@ Every use site of a symbol across the solution. **Read-only.**
     line: number;    // 1-based
     snippet: string; // Trimmed source line
   }>;
+  notes?: string[];      // Only when a loaded project was never restored (see Compile Verification)
 }
 ```
 
@@ -973,6 +983,7 @@ of a class. **Read-only.**
   totalFound: number;
   truncated?: boolean;              // Present (and `true`) only when capped; omitted when not truncated
   implementations: SymbolSummary[]; // Same shape as SearchSymbols' solution-wide `symbols`
+  notes?: string[];      // Only when a loaded project was never restored (see Compile Verification)
 }
 ```
 
@@ -1003,6 +1014,7 @@ A depth-bounded caller and/or callee graph for a method, with cycle detection. *
   depth: number;
   callers?: CallGraphNode[]; // Present for "callers"/"both"
   callees?: CallGraphNode[]; // Present for "callees"/"both"
+  notes?: string[];      // Only when a loaded project was never restored (see Compile Verification)
 }
 
 // CallGraphNode
@@ -1048,6 +1060,7 @@ A type's base-class chain, implemented interfaces, and/or derived types. **Read-
   interfaces?: SymbolSummary[];     // Present for "base"/"both" — all implemented interfaces
   derivedTypes?: SymbolSummary[];   // Present for "derived"/"both" (capped at max)
   derivedTypesTruncated?: boolean;  // Present (and `true`) only when more derived types exist than were returned; omitted otherwise
+  notes?: string[];      // Only when a loaded project was never restored (see Compile Verification)
 }
 ```
 
@@ -1087,6 +1100,7 @@ with no symbol (e.g. a blank or comment line), is a `NotFoundError`.
   documentation?: string;     // XML <summary> text, whitespace-collapsed; omitted when absent
   definitionFile?: string;    // Relative to resolvedPath's directory, forward slashes; omitted when metadata-only
   definitionLine?: number;    // 1-based; omitted when metadata-only
+  notes?: string[];      // Only when a loaded project was never restored (see Compile Verification)
 }
 ```
 
@@ -1675,7 +1689,9 @@ simple, unqualified type name), dropping `file` and `fullName`.
 ### Navigation & edit response models
 
 All navigation/edit responses use `camelCase` JSON property names. Their fields are documented in
-the [MCP Tools](#mcp-tools) sections above; the C# types are:
+the [MCP Tools](#mcp-tools) sections above. The seven navigation responses below (all but the two
+edit ones) also carry `notes?: string[]`, present only when a loaded project was never restored (see
+[Compile Verification](#compile-verification)). The C# types are:
 
 - `SymbolSearchResponse` — `project`, `query`, `file`, `totalFound`, `truncated?` (omitted when not capped), `symbols: SymbolSummary[]`
 - `SymbolInfoResponse` — `name`, `fullName`, `kind`, `signature`, and (omitted when empty/absent) `modifiers[]`, `baseTypes[]`, `interfaces[]`, `documentation`, `definitionFile`, `definitionLine`, `source` (no `accessibility` — it is inside `signature`)
@@ -1708,7 +1724,7 @@ A failure is reported as the envelope's `ok: false` branch, with everything nest
     message: string;  // Human-readable message. For InternalError, this is always the fixed string
                        // "An unexpected internal error occurred. Check the server logs for details."
                        // — the real exception message/stack trace is logged server-side only, never returned.
-    hint?: string;    // Present on some ValidationError responses: suggests the concrete fix
+    hint?: string;    // Suggests the concrete fix: on some ValidationErrors, and on a navigation failure in a never-restored project
                        // (e.g. the accepted enum values, or which tool to call first)
     correlationId: string;  // Per-invocation GUID, always present. Lets a user reporting a failure
                              // hand you one ID that ties back to the full server-side log entry for
