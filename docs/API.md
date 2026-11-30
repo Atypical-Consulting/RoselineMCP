@@ -161,8 +161,9 @@ from the missing restore rather than from the change, so a note names the projec
 guessed (#294). An unrestored project with no packages still compiles, so it is verified as usual.
 
 The seven navigation tools name the same state in a `notes` array, omitted when there is nothing to
-say. There the check reads declaration diagnostics only (signatures and `using` directives), which
-keeps it cheap. Without the note an unrestored project answers quietly wrong: an unresolved
+say, and in `error.hint` when the call fails. There the check covers the target project and the
+projects it depends on, and reads declaration diagnostics only (signatures and `using` directives),
+which keeps it cheap: a project that uses package types only inside method bodies gets no note. Without the note an unrestored project answers quietly wrong: an unresolved
 `CancellationToken` prints its `= default` as `= null`, and references into package types are missing.
 
 #### Truncation
@@ -872,6 +873,7 @@ At least one of `query` or `file` is required (otherwise `ValidationError`).
     file: string | null;      // Relative to resolvedPath's directory, forward slashes (e.g. "RoselineMCP/Services/Foo.cs")
     line: number | null;      // 1-based
   }>;
+  notes?: string[];      // Only when a loaded project was never restored (see Compile Verification)
 }
 ```
 
@@ -913,6 +915,7 @@ Declaration metadata, signature, and (optionally) the source of a single symbol.
   definitionFile?: string;     // Relative to resolvedPath's directory, forward slashes; omitted when unknown
   definitionLine?: number;     // 1-based; omitted when unknown
   source?: string;             // Present only when includeSource is true
+  notes?: string[];      // Only when a loaded project was never restored (see Compile Verification)
 }
 ```
 
@@ -949,6 +952,7 @@ Every use site of a symbol across the solution. **Read-only.**
     line: number;    // 1-based
     snippet: string; // Trimmed source line
   }>;
+  notes?: string[];      // Only when a loaded project was never restored (see Compile Verification)
 }
 ```
 
@@ -978,6 +982,7 @@ of a class. **Read-only.**
   totalFound: number;
   truncated?: boolean;              // Present (and `true`) only when capped; omitted when not truncated
   implementations: SymbolSummary[]; // Same shape as SearchSymbols' solution-wide `symbols`
+  notes?: string[];      // Only when a loaded project was never restored (see Compile Verification)
 }
 ```
 
@@ -1019,6 +1024,7 @@ A depth-bounded caller and/or callee graph for a method, with cycle detection. *
   line: number | null;
   truncated?: boolean;         // Present (and `true`) only when a cycle or depth/budget stopped expansion; omitted otherwise
   children?: CallGraphNode[];  // Next level, when expanded
+  notes?: string[];      // Only when a loaded project was never restored (see Compile Verification)
 }
 ```
 
@@ -1053,6 +1059,7 @@ A type's base-class chain, implemented interfaces, and/or derived types. **Read-
   interfaces?: SymbolSummary[];     // Present for "base"/"both" — all implemented interfaces
   derivedTypes?: SymbolSummary[];   // Present for "derived"/"both" (capped at max)
   derivedTypesTruncated?: boolean;  // Present (and `true`) only when more derived types exist than were returned; omitted otherwise
+  notes?: string[];      // Only when a loaded project was never restored (see Compile Verification)
 }
 ```
 
@@ -1092,6 +1099,7 @@ with no symbol (e.g. a blank or comment line), is a `NotFoundError`.
   documentation?: string;     // XML <summary> text, whitespace-collapsed; omitted when absent
   definitionFile?: string;    // Relative to resolvedPath's directory, forward slashes; omitted when metadata-only
   definitionLine?: number;    // 1-based; omitted when metadata-only
+  notes?: string[];      // Only when a loaded project was never restored (see Compile Verification)
 }
 ```
 
@@ -1715,7 +1723,7 @@ A failure is reported as the envelope's `ok: false` branch, with everything nest
     message: string;  // Human-readable message. For InternalError, this is always the fixed string
                        // "An unexpected internal error occurred. Check the server logs for details."
                        // — the real exception message/stack trace is logged server-side only, never returned.
-    hint?: string;    // Present on some ValidationError responses: suggests the concrete fix
+    hint?: string;    // Suggests the concrete fix: on some ValidationErrors, and on a navigation failure in a never-restored project
                        // (e.g. the accepted enum values, or which tool to call first)
     correlationId: string;  // Per-invocation GUID, always present. Lets a user reporting a failure
                              // hand you one ID that ties back to the full server-side log entry for

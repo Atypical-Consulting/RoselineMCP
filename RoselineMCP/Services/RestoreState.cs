@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using Microsoft.CodeAnalysis;
 
 namespace RoselineMCP.Services;
@@ -7,10 +8,17 @@ namespace RoselineMCP.Services;
 /// project loads without its package references (and, multi-targeted, without its framework ones), so
 /// every type from them is unresolved.
 /// </summary>
-public static class RestoreState
+internal static class RestoreState
 {
     /// <summary>Missing type, namespace, assembly or name: what an unrestored project's errors look like.</summary>
-    public static readonly HashSet<string> MissingReferenceIds = ["CS0246", "CS0234", "CS0012", "CS0103"];
+    internal static readonly FrozenSet<string> MissingReferenceIds =
+        new[] { "CS0246", "CS0234", "CS0012", "CS0103" }.ToFrozenSet();
+
+    /// <summary>
+    /// The <see cref="Exception.Data"/> key a failed read carries its restore note under; the failure
+    /// envelope surfaces it as <c>error.hint</c>.
+    /// </summary>
+    internal const string HintKey = "roseline.restoreHint";
 
     /// <summary>
     /// Whether an MSBuild-loaded project was never restored: no <c>project.assets.json</c> one or two
@@ -20,7 +28,7 @@ public static class RestoreState
     /// also check for <see cref="MissingReferenceIds"/> errors before acting on this.
     /// </summary>
     // ponytail: a custom BaseIntermediateOutputPath elsewhere, or a packages.config project, reads as unrestored; read MSBuild's ProjectAssetsFile if that bites.
-    public static bool IsUnrestored(Project project)
+    internal static bool IsUnrestored(Project project)
     {
         var directory = Path.GetDirectoryName(project.CompilationOutputInfo.AssemblyPath);
         if (string.IsNullOrEmpty(directory))
@@ -40,16 +48,22 @@ public static class RestoreState
     }
 
     /// <summary>
-    /// The note the read tools attach when a project of <paramref name="solution"/> is unrestored and
-    /// its declarations already miss a type, or <see langword="null"/>. Without it the answers degrade
-    /// silently: an unresolved <c>CancellationToken</c> prints its <c>= default</c> as <c>= null</c>, and
-    /// references into package types are missing. Declaration diagnostics only (signatures, usings), so
-    /// the check stays cheap; restored projects cost two file probes.
+    /// The note a read tool attaches when <paramref name="anchor"/>, or a project it depends on, is
+    /// unrestored and its declarations already miss a type; otherwise <see langword="null"/>. Without it
+    /// the answer degrades silently: an unresolved <c>CancellationToken</c> prints its <c>= default</c>
+    /// as <c>= null</c>, and references into package types are missing. Restored projects cost two file
+    /// probes; only an unrestored one is compiled, and only to declaration level.
     /// </summary>
-    public static async Task<List<string>?> DescribeAsync(Solution solution, CancellationToken cancellationToken)
+    // ponytail: declaration diagnostics only, so a project that uses package types solely inside method bodies gets no note; widen to GetDiagnostics if that bites.
+    internal static async Task<List<string>?> DescribeAsync(Project anchor, CancellationToken cancellationToken)
     {
+        var solution = anchor.Solution;
+        var ids = solution.GetProjectDependencyGraph()
+            .GetProjectsThatThisProjectTransitivelyDependsOn(anchor.Id)
+            .Prepend(anchor.Id);
+
         var names = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (var project in solution.Projects)
+        foreach (var project in ids.Select(solution.GetProject).OfType<Project>())
         {
             if (!project.SupportsCompilation || !IsUnrestored(project))
             {
@@ -68,10 +82,34 @@ public static class RestoreState
             ? null
             :
             [
-                "Not restored: " + string.Join(", ", names)
-                + " has no project.assets.json and its declarations miss types (run `dotnet restore`)."
-                + " Types from its packages are unresolved, so signatures can be wrong (`= null` for `= default`)"
-                + " and references into those types are missing."
+                "Not restored (no project.assets.json, and declarations already miss types): "
+                + string.Join(", ", names)
+                + ". Run `dotnet restore`. Until then package types are unresolved, so signatures can be"
+                + " wrong (`= null` for `= default`) and references into those types are missing."
             ];
+    }
+
+    /// <summary>
+    /// Records the restore note on a failing read, where it matters most: an unrestored project's
+    /// usual symptom is <c>Symbol not found</c>. Best-effort — it never masks the original failure.
+    /// </summary>
+    internal static async Task StampAsync(Exception ex, Project anchor, CancellationToken cancellationToken)
+    {
+        if (ex is OperationCanceledException || ex.Data is not { IsReadOnly: false } data || data.Contains(HintKey))
+        {
+            return;
+        }
+
+        try
+        {
+            if (await DescribeAsync(anchor, cancellationToken).ConfigureAwait(false) is [var note])
+            {
+                data[HintKey] = note;
+            }
+        }
+        catch (Exception hintFailure) when (hintFailure is not OutOfMemoryException)
+        {
+            // The hint is optional; the caller is already rethrowing the failure that matters.
+        }
     }
 }

@@ -76,5 +76,10 @@ public sealed class UnrestoredProjectVerificationTests : IDisposable
 
         response.Notes.ShouldNotBeNull();
         response.Notes.ShouldContain(note => note.Contains("App") && note.Contains("dotnet restore"));
+
+        // Its usual symptom, "Symbol not found", carries the same note for error.hint.
+        var failure = await Should.ThrowAsync<Exception>(() =>
+            navigation.GetSymbolInfoAsync(csproj, "Missing", false, TestContext.Current.CancellationToken));
+        failure.Data.Values.OfType<string>().ShouldContain(value => value.Contains("dotnet restore"));
     }
 }
