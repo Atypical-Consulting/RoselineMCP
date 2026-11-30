@@ -1,6 +1,3 @@
-using Microsoft.Extensions.DependencyInjection;
-using ModelContextProtocol.Extensions.Skills;
-
 namespace RoselineMCP;
 
 /// <summary>
@@ -9,7 +6,7 @@ namespace RoselineMCP;
 /// RoselineMCP's structural tools over reading whole files. Without it the model defaults to
 /// <c>Read</c>/<c>Grep</c> and never exercises the token savings these tools exist to provide.
 /// </summary>
-public static class RoselineToolGuidance
+internal static class RoselineToolGuidance
 {
     public const string Instructions =
         """
@@ -31,41 +28,14 @@ public static class RoselineToolGuidance
         (a project name, directory, or `.csproj`/`.sln` path); omit it and the solution/project is
         auto-discovered from the **server's** working directory — check `resolvedPath` if you work in a worktree.
 
-        Before changing C# code, read the MCP resource skill://roseline-edit-loop/SKILL.md: the
-        locate → edit → verify → fix loop, and how to read a write's `verification`.
+        When you change C# code:
+        - In a git worktree or any second checkout, pass the absolute `.sln`/`.csproj` path as `project`.
+          Without it the server resolves its own checkout, and a write there is refused.
+        - `edit_member`, `rename_symbol` and `apply_fixes` compile the change in memory before writing and
+          refuse it if it adds compiler errors. They only preview until you pass `previewOnly: false`.
+          A write that returns `applied: true` with `scopeComplete: true` needs no `dotnet build` after it.
+        - In `verification`, `introduced` errors are yours (the write was refused); `preexisting` ones
+          were already there, so leave them alone. After edits made with other tools, run
+          `check_compilation` instead of `dotnet build`.
         """;
-
-    /// <summary>
-    /// Where the bundled Agent Skills live (SEP-2640): one sub-directory per skill, copied next to the
-    /// binary. Served as <c>skill://</c> resources; the instructions above point at the one that matters.
-    /// </summary>
-    public static string SkillsRoot => Path.Combine(AppContext.BaseDirectory, "Skills");
-
-    /// <summary>
-    /// Serves <see cref="SkillsRoot"/> over MCP: <c>skills/list</c>, <c>skills/get</c> and a
-    /// <c>skill://</c> resource per file. The one place the experimental API is called.
-    /// A missing or invalid skills folder is reported on stderr and skipped: an experimental extra
-    /// must never stop the server, and with it every tool, from starting.
-    /// </summary>
-    public static IMcpServerBuilder WithRoselineSkills(this IMcpServerBuilder builder, string? skillsRoot = null)
-    {
-        skillsRoot ??= SkillsRoot;
-        if (!Directory.Exists(skillsRoot))
-        {
-            Console.Error.WriteLine($"RoselineMCP: no bundled skills at {skillsRoot}; serving tools only.");
-            return builder;
-        }
-
-        try
-        {
-#pragma warning disable MCPEXP005 // the Skills extension (SEP-2640) is experimental in the C# SDK
-            return builder.WithSkillsFromSubdirectories(skillsRoot);
-#pragma warning restore MCPEXP005
-        }
-        catch (Exception ex) when (ex is ArgumentException or IOException)
-        {
-            Console.Error.WriteLine($"RoselineMCP: bundled skills skipped ({ex.Message}); serving tools only.");
-            return builder;
-        }
-    }
 }

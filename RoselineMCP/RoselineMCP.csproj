@@ -48,9 +48,6 @@
     <PackageReference Include="MinVer" Version="8.0.0" PrivateAssets="All" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.0" />
     <PackageReference Include="ModelContextProtocol" Version="2.4.0" />
-    <!-- Agent Skills over MCP (SEP-2640): serves Skills/*/SKILL.md as skill:// resources.
-         Version tracks ModelContextProtocol: bump them together. -->
-    <PackageReference Include="ModelContextProtocol.Extensions.Skills" Version="2.4.0" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.12.0" />
     <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" Version="5.12.0" />
@@ -125,10 +122,6 @@
     <None Update="appsettings.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
-    <!-- Bundled Agent Skills, read from AppContext.BaseDirectory at startup; packed into the tool
-         like appsettings.json. -->
-    <None Update="Skills/**/*.md" CopyToOutputDirectory="PreserveNewest" />
-    <None Update="Skills/**/._*" CopyToOutputDirectory="Never" />
     <None Update="appsettings.*.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>

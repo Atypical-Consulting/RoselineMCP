@@ -100,14 +100,9 @@ internal sealed class McpProtocolTestHost : IAsyncDisposable
             services
                 // Mirror Program.cs's explicit serverInfo (real package semver instead of the
                 // SDK's AssemblyVersion default) so the handshake tested here is the shipped one.
-                .AddMcpServer(options =>
-                {
-                    options.ServerInfo = RoselineServerInfo.Create();
-                    options.ServerInstructions = RoselineToolGuidance.Instructions;
-                })
+                .AddMcpServer(options => options.ServerInfo = RoselineServerInfo.Create())
                 .WithStreamServerTransport(clientToServer.Reader.AsStream(), serverToClient.Writer.AsStream())
-                .WithToolsFromAssembly(typeof(AnalyzeSolutionTool).Assembly)
-                .WithRoselineSkills();
+                .WithToolsFromAssembly(typeof(AnalyzeSolutionTool).Assembly);
 
             // Mirrors Program.cs, which binds this so it's injectable via IOptions<RoselineMcpOptions> on
             // every tool method. Registering it here (even with defaults) keeps the resulting tool JSON

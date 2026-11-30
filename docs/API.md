@@ -24,7 +24,6 @@ Complete API reference for RoselineMCP tools and services.
   - [EditMember](#editmember)
   - [RenameSymbol](#renamesymbol)
 - [Tool Annotations](#tool-annotations)
-- [Agent Skills](#agent-skills)
 - [Compile Guard](#compile-guard)
 - [Service Interfaces](#service-interfaces)
 - [Models](#models)
@@ -1198,33 +1197,6 @@ express "destructive only for a specific parameter value" — see the doc commen
 These hints are per-tool metadata, not a guarantee about any individual call's outcome. See the
 README's [Tool Compatibility Policy](../README.md#tool-compatibility-policy) for the stability
 guarantees around tool names, parameters, and response shapes that sit underneath them.
-
-## Agent Skills
-
-RoselineMCP serves bundled [Agent Skills](https://agentskills.io) over MCP through the Skills
-extension ([SEP-2640](https://modelcontextprotocol.io/seps/2640-skills-extension)). It is
-**experimental**: the C# SDK marks the API `MCPEXP005`, and client support is still landing. Like
-the compile guard, it is not a tool, and `tools/list` does not change.
-
-| Surface | What it returns |
-|---|---|
-| `initialize` → `capabilities` | `resources` plus `extensions["io.modelcontextprotocol/skills"]` |
-| `skills/list`, `skills/get` | one entry per skill: `uri`, `frontmatter` (`name`, `description`), and a `resources` manifest with a `sha256` digest and a size per file |
-| `resources/list`, `resources/read` | each skill file as a `skill://` resource; `SKILL.md` is `text/markdown` |
-
-Bundled today:
-
-| Skill | URI | Content |
-|---|---|---|
-| `roseline-edit-loop` | `skill://roseline-edit-loop/SKILL.md` | the locate → edit → verify → fix loop, and how to read a write's `verification` |
-
-The server `instructions` name that URI. A client without native skills support can therefore still
-load the skill with a plain `resources/read`. Skills live in `RoselineMCP/Skills/<name>/SKILL.md`, one
-directory per skill, and the directory name must equal the frontmatter `name`. They are copied next to
-the binary, so the NuGet tool and the Docker image carry them, and the `.mcpb` gets them through
-the NuGet package it runs with `dnx`. A missing or invalid skills folder is logged to stderr and
-skipped, so it never stops the server from starting.
-`SkillsProtocolTests` checks that the instructions point at every listed skill.
 
 ## Compile Guard
 
