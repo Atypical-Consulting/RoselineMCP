@@ -168,7 +168,10 @@ The application uses a dependency injection-based service architecture with clea
   `project.assets.json` one or two levels above `CompilationOutputInfo.AssemblyPath`, *and* the
   before-state already has missing-type or missing-name errors (`CS0246`/`CS0234`/`CS0012`/`CS0103`).
   Without this, a fresh worktree reported `compiles: false` and bogus `resolved` entries. A project
-  with no packages compiles without a restore, which is why both conditions are required
+  with no packages compiles without a restore, which is why both conditions are required. Both
+  live in `RestoreState`. The navigation tools use it too: their responses carry `notes` naming an
+  unrestored project, judged on declaration diagnostics only, because there its unresolved types
+  silently degrade signatures (`= default` printed as `= null`) and references
 - **Client disconnect frees the confirmation wait** (#261): the SDK cancels nothing in flight on
   stdin EOF, so `Program.cs` uses `WithStreamServerTransport` over a stdin wrapped by
   `ClientDisconnect`, whose token `ConfirmDestructiveWriteAsync` links into its wait. It surfaces as

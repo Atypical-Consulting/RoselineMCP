@@ -160,6 +160,11 @@ from the missing restore rather than from the change, so a note names the projec
 `dotnet restore`. When every project in scope is unrestored, `compiles` is omitted rather than
 guessed (#294). An unrestored project with no packages still compiles, so it is verified as usual.
 
+The seven navigation tools name the same state in a `notes` array, omitted when there is nothing to
+say. There the check reads declaration diagnostics only (signatures and `using` directives), which
+keeps it cheap. Without the note an unrestored project answers quietly wrong: an unresolved
+`CancellationToken` prints its `= default` as `= null`, and references into package types are missing.
+
 #### Truncation
 
 All four tools accept `max` (default **20**) and report `omitted`. A rename that breaks a public
@@ -1675,7 +1680,9 @@ simple, unqualified type name), dropping `file` and `fullName`.
 ### Navigation & edit response models
 
 All navigation/edit responses use `camelCase` JSON property names. Their fields are documented in
-the [MCP Tools](#mcp-tools) sections above; the C# types are:
+the [MCP Tools](#mcp-tools) sections above. The seven navigation responses below (all but the two
+edit ones) also carry `notes?: string[]`, present only when a loaded project was never restored (see
+[Compile Verification](#compile-verification)). The C# types are:
 
 - `SymbolSearchResponse` — `project`, `query`, `file`, `totalFound`, `truncated?` (omitted when not capped), `symbols: SymbolSummary[]`
 - `SymbolInfoResponse` — `name`, `fullName`, `kind`, `signature`, and (omitted when empty/absent) `modifiers[]`, `baseTypes[]`, `interfaces[]`, `documentation`, `definitionFile`, `definitionLine`, `source` (no `accessibility` — it is inside `signature`)
