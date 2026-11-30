@@ -109,12 +109,6 @@ Client ⇄ MCP Tools  →  Analyzer Host (Roslyn) → Fix Engine → DiffPlex �
 
 * Warnings reduced per run; mean time to review a patch; % patches merged without edits; build/test pass rate after fixes.
 
-## Roadmap (short)
-
-* Fix‑All (solution‑wide) with chunked diffs
-* PR creation (Octokit) as optional, still returning patch for review
-* Opt‑in formatting pass (dotnet‑format) as a final step
-
 ---
 
 **Result:** A safe, repeatable way for AI to *propose* code improvements, while you stay in control via reviewable patches.
