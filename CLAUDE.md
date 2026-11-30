@@ -163,7 +163,12 @@ The application uses a dependency injection-based service architecture with clea
   editable. Escape hatch: `allowIntroducedErrors: true`. Verification runs **before** the
   write-confirmation elicitation, so a human is never asked to approve a write that is about to be
   refused **or that carries no changes at all** — both checks live once in
-  `ToolExecutionHelper.RunVerifiedWriteAsync`, which all three tools call
+  `ToolExecutionHelper.RunVerifiedWriteAsync`, which all three tools call. An **unrestored**
+  project is left out of the verdict and named in a note (#294). Unrestored means there is no
+  `project.assets.json` one or two levels above `CompilationOutputInfo.AssemblyPath`, *and* the
+  before-state already has missing-type or missing-name errors (`CS0246`/`CS0234`/`CS0012`/`CS0103`).
+  Without this, a fresh worktree reported `compiles: false` and bogus `resolved` entries. A project
+  with no packages compiles without a restore, which is why both conditions are required
 - **Client disconnect frees the confirmation wait** (#261): the SDK cancels nothing in flight on
   stdin EOF, so `Program.cs` uses `WithStreamServerTransport` over a stdin wrapped by
   `ClientDisconnect`, whose token `ConfirmDestructiveWriteAsync` links into its wait. It surfaces as
