@@ -2,7 +2,12 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net11.0</TargetFramework>
+    <!-- Two TFMs so the NuGet tool runs on .NET 10 (LTS) machines too: the package carries
+         tools/net10.0/any and tools/net11.0/any, and the SDK picks the one it can run. A
+         net11.0-only package fails on a .NET 10 SDK with the misleading "Settings file
+         'DotnetToolSettings.xml' was not found in the package". `dotnet run`/`publish` need
+         `-f net11.0` (or net10.0). The net10.0 asset is smoke-tested in CI (net10-smoke). -->
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
@@ -47,12 +52,6 @@
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.12.0" />
     <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" Version="5.12.0" />
     <PackageReference Include="Microsoft.Build.Locator" Version="1.11.2" />
-    <!-- MSBuild packages required by Microsoft.Build.Locator -->
-    <PackageReference Include="Microsoft.Build" Version="18.12.2" ExcludeAssets="runtime" PrivateAssets="all" />
-    <PackageReference Include="Microsoft.Build.Framework" Version="18.12.2" ExcludeAssets="runtime" PrivateAssets="all" />
-    <PackageReference Include="Microsoft.Build.Utilities.Core" Version="18.12.2" ExcludeAssets="runtime" PrivateAssets="all" />
-    <PackageReference Include="Microsoft.Build.Tasks.Core" Version="18.12.2" ExcludeAssets="runtime" PrivateAssets="all" />
-    <PackageReference Include="Microsoft.NET.StringTools" Version="18.12.2" ExcludeAssets="runtime" PrivateAssets="all" />
     <PackageReference Include="Roslynator.Analyzers" Version="5.0.1" PrivateAssets="all" GeneratePathProperty="true" />
     <PackageReference Include="Roslynator.CodeAnalysis.Analyzers" Version="5.0.1" PrivateAssets="all" GeneratePathProperty="true" />
     <PackageReference Include="Roslynator.CodeFixes" Version="5.0.1" GeneratePathProperty="true" />
@@ -61,6 +60,27 @@
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Features" Version="5.12.0" />
     <PackageReference Include="DiffPlex" Version="1.9.0" />
     <PackageReference Include="System.Security.Cryptography.Xml" Version="11.0.0" />
+  </ItemGroup>
+
+  <!-- MSBuild packages required by Microsoft.Build.Locator (compile-time only: ExcludeAssets="runtime",
+       the SDK's own MSBuild is loaded at run time). Versioned per target framework: 18.10+ ships
+       only net11.0 + net472 assets, so on net10.0 it would silently fall back to the .NET Framework
+       build (NU1701). net10.0 therefore stays on 18.7.x-18.9.x: 18.7.1 is the floor
+       Microsoft.CodeAnalysis.Workspaces.MSBuild 5.12 demands (NU1605 below it), 18.9.x the last
+       line with a net10.0 asset. renovate.json holds that group below 18.10. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <PackageReference Include="Microsoft.Build" Version="18.7.1" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Build.Framework" Version="18.7.1" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Build.Utilities.Core" Version="18.7.1" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Build.Tasks.Core" Version="18.7.1" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.NET.StringTools" Version="18.7.1" ExcludeAssets="runtime" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
+    <PackageReference Include="Microsoft.Build" Version="18.12.2" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Build.Framework" Version="18.12.2" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Build.Utilities.Core" Version="18.12.2" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Build.Tasks.Core" Version="18.12.2" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.NET.StringTools" Version="18.12.2" ExcludeAssets="runtime" PrivateAssets="all" />
   </ItemGroup>
 
   <!-- ═══ Bundled Roslynator analyzer + code fix assemblies ═══
@@ -84,7 +104,7 @@
     <!-- No explicit Pack/PackagePath needed: PackAsTool packs CopyToOutputDirectory items
          (with their Link-relative path) under tools/$(TargetFramework)/any/ automatically,
          exactly like the packaged appsettings.json. Verified: the nupkg contains all 31
-         DLLs at tools/net11.0/any/analyzers/. -->
+         DLLs at tools/<tfm>/any/analyzers/ for each target framework. -->
     <None Include="@(RoslynatorAnalyzerAsset)"
           Link="analyzers/%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest"

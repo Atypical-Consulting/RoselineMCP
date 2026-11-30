@@ -104,6 +104,23 @@ jobs:
           name: coverage-report
           path: RoselineMCP.Tests/TestResults/coverage.cobertura.xml
 
+  # The package multi-targets net10.0;net11.0 so it still runs on .NET 10 (LTS) machines. The test
+  # suite above only exercises net11.0, so this job proves the net10.0 asset end to end: packed,
+  # picked by a .NET 10 SDK, started on the .NET 10 runtime, answering a Roslyn call.
+  net10-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Pack
+        run: dotnet pack RoselineMCP/RoselineMCP.csproj -c Release -o ./nupkg
+      - name: Run the net10.0 asset on .NET 10
+        run: .github/scripts/net10-smoke.sh ./nupkg
+
   website:
     runs-on: ubuntu-latest
     defaults:

@@ -9,7 +9,7 @@
 <!-- Badges: Row 1 — Identity -->
 [![Atypical-Consulting - RoselineMCP](https://img.shields.io/static/v1?label=Atypical-Consulting&message=RoselineMCP&color=blue&logo=github)](https://github.com/Atypical-Consulting/RoselineMCP)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![.NET 11](https://img.shields.io/badge/.NET-11.0-purple?logo=dotnet)](https://dotnet.microsoft.com/)
+[![.NET 10 | 11](https://img.shields.io/badge/.NET-10.0%20%7C%2011.0-purple?logo=dotnet)](https://dotnet.microsoft.com/)
 [![stars - RoselineMCP](https://img.shields.io/github/stars/Atypical-Consulting/RoselineMCP?style=social)](https://github.com/Atypical-Consulting/RoselineMCP)
 [![forks - RoselineMCP](https://img.shields.io/github/forks/Atypical-Consulting/RoselineMCP?style=social)](https://github.com/Atypical-Consulting/RoselineMCP)
 
@@ -75,7 +75,7 @@ per task** (pooled, size-weighted: 93%) than reading the corresponding files —
 ## Quick Start
 
 Any MCP client that speaks `dnx` (the .NET equivalent of `npx`) runs it on demand — no install step.
-Requires the .NET 11 SDK.
+Requires the .NET 10 (LTS) or .NET 11 SDK.
 
 ```jsonc
 // claude_desktop_config.json  ·  .vscode/mcp.json  ·  ~/.cursor/mcp.json
@@ -104,7 +104,7 @@ across the solution."* Prefer a pinned NuGet install or Docker? See
 
 | Layer | Technology |
 |-------|-----------|
-| Runtime | .NET 11.0 |
+| Runtime | .NET 10.0 (LTS) and .NET 11.0 |
 | Compiler Platform | Roslyn (Microsoft.CodeAnalysis) 5.6.0 |
 | Analyzers | Roslynator 4.15.0 |
 | MCP SDK | ModelContextProtocol 2.2.0 |
@@ -118,9 +118,9 @@ across the solution."* Prefer a pinned NuGet install or Docker? See
 
 ### Prerequisites
 
-- **NuGet global tool**: .NET 11.0 SDK or later
+- **NuGet global tool** / **`dnx`**: .NET 10 (LTS) or .NET 11 SDK
 - **Docker**: Docker Desktop or Docker Engine
-- **Build from source**: .NET 11.0 SDK + MSBuild (included with Visual Studio or .NET SDK)
+- **Build from source**: .NET 11.0 SDK (builds both targets) + MSBuild (included with Visual Studio or .NET SDK)
 - **MCP client**: Claude Desktop or any MCP-compatible client
 
 ### Installation
@@ -128,7 +128,7 @@ across the solution."* Prefer a pinned NuGet install or Docker? See
 > **Claude Desktop, one click:** download **`RoselineMCP.mcpb`** from the
 > [latest release](https://github.com/Atypical-Consulting/RoselineMCP/releases/latest) and open it —
 > Claude Desktop shows an install dialog, no config editing. (It launches via `dnx` under the hood,
-> so the .NET 11 SDK is still required.) Prefer to edit config yourself, or using another client?
+> so the .NET 10 or 11 SDK is still required.) Prefer to edit config yourself, or using another client?
 > Use one of the options below.
 
 **Option 1 -- `dnx` (no install step)** *(recommended)*
@@ -136,7 +136,7 @@ across the solution."* Prefer a pinned NuGet install or Docker? See
 RoselineMCP ships an [MCP server registry manifest](.mcp/server.json), so any MCP client that
 understands the `dnx` launcher (the .NET equivalent of `npx` — resolves and runs a NuGet-packaged
 tool on demand, without a separate `dotnet tool install` step) can start it directly. Requires the
-.NET 11.0 SDK.
+.NET 10 (LTS) or .NET 11 SDK.
 
 ```json
 {
@@ -157,7 +157,7 @@ Add this to your Claude Desktop or VS Code MCP configuration (see
 
 **Option 2 -- NuGet Global Tool** *(offline / pinned-version installs)*
 
-Requires .NET 11.0 SDK or later.
+Requires the .NET 10 (LTS) or .NET 11 SDK.
 
 ```bash
 dotnet tool install -g RoselineMCP
@@ -231,7 +231,7 @@ dotnet test
   "mcpServers": {
     "roseline": {
       "command": "dotnet",
-      "args": ["run", "--project", "/path/to/RoselineMCP/RoselineMCP.csproj"]
+      "args": ["run", "--project", "/path/to/RoselineMCP/RoselineMCP.csproj", "-f", "net11.0"]
     }
   }
 }
@@ -1008,7 +1008,7 @@ machine.
 Enable detailed logging:
 
 ```bash
-ROSELINE_Logging__LogLevel__RoselineMCP=Debug dotnet run --project RoselineMCP/RoselineMCP.csproj
+ROSELINE_Logging__LogLevel__RoselineMCP=Debug dotnet run --project RoselineMCP/RoselineMCP.csproj -f net11.0
 ```
 
 ### Tracing Individual Tool Calls
@@ -1024,7 +1024,7 @@ For deeper, opt-in tracing of each tool invocation (start/stop, duration, succes
 already `true` in `appsettings.Development.json`):
 
 ```bash
-ROSELINE_RoselineMCP__EnableDiagnosticLogging=true dotnet run --project RoselineMCP/RoselineMCP.csproj
+ROSELINE_RoselineMCP__EnableDiagnosticLogging=true dotnet run --project RoselineMCP/RoselineMCP.csproj -f net11.0
 ```
 
 This uses the built-in `ActivitySource`/`Activity` APIs rather than the OpenTelemetry SDK, so it

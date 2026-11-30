@@ -32,6 +32,7 @@ COPY . .
 # code alongside the IL) to cut JIT work on cold start - measured first-call latency was
 # ~1456 ms cold vs ~590 ms warm, and most of that gap is JIT/assembly load.
 RUN dotnet publish RoselineMCP/RoselineMCP.csproj \
+    -f net11.0 \
     -c Release \
     --no-restore \
     -r "$(cat /tmp/rid)" \

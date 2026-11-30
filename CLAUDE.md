@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**RoselineMCP** is a .NET 11.0 MCP (Model Context Protocol) server that provides comprehensive code analysis and automated fixing capabilities for C# solutions using Roslyn analyzers and code fix providers.
+**RoselineMCP** is a .NET 10/11 (multi-targeted; builds with the .NET 11 SDK) MCP (Model Context Protocol) server that provides comprehensive code analysis and automated fixing capabilities for C# solutions using Roslyn analyzers and code fix providers.
 
 ## Documentation Alignment (required)
 
@@ -233,13 +233,13 @@ dotnet test --project RoselineMCP.Tests/RoselineMCP.Tests.csproj
 ### Running the MCP Server
 ```bash
 # Run in development mode
-dotnet run --project RoselineMCP/RoselineMCP.csproj
+dotnet run --project RoselineMCP/RoselineMCP.csproj -f net11.0
 
 # Run with specific environment
-DOTNET_ENVIRONMENT=Development dotnet run --project RoselineMCP/RoselineMCP.csproj
+DOTNET_ENVIRONMENT=Development dotnet run --project RoselineMCP/RoselineMCP.csproj -f net11.0
 
 # Watch mode for development
-dotnet watch run --project RoselineMCP/RoselineMCP.csproj
+dotnet watch run --project RoselineMCP/RoselineMCP.csproj -f net11.0
 ```
 
 ### Package Management
