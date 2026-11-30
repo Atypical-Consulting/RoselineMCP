@@ -7,10 +7,18 @@ const base = import.meta.env.BASE_URL;
 const h = data.headline;
 const pooled = Math.round(h.pooledSavingsReadTools * 100);
 const median = Math.round(h.medianSavingsReadTools * 100);
-const saved = h.totalBaselineTokens - h.totalToolTokens;
 const fmt = (n: number) => n.toLocaleString('en-US');
 const headlineIds = new Set(['outline', 'symbol-info', 'references', 'implementations', 'call-graph']);
 const tasks = data.suites.filter((s) => headlineIds.has(s.id)).reduce((n, s) => n + s.aggregate.count, 0);
+
+// The page's one rule: anything that shrinks, shrinks to its measured ratio. Both ratios are read from
+// the generated benchmark data, never typed, so the drawing cannot claim more than the tokenizer did.
+const outlineRows = data.suites.find((s) => s.id === 'outline')!.rows;
+const row = (suffix: string) => outlineRows.find((r) => r.target.endsWith(suffix))!;
+const programCs = row('RoselineMCP/Program.cs');
+const foldRatio = programCs.tool.tokens / programCs.wholeFile.tokens;
+const heroFile = row('Services/CodeNavigationService.cs');
+const ledgerRatio = h.totalToolTokens / h.totalBaselineTokens;
 
 const dnx = `{
   "mcpServers": {
@@ -32,54 +40,118 @@ const guardHook = `{
     ]
   }
 }`;
+
+// A real edit_member response, captured on a two-file sample project (Shop: OrderService + Cart):
+// the edit adds a required parameter to Checkout, which breaks the one caller. Trimmed of `patch`,
+// `project` and `resolvedPath`, of each diagnostic's `project`/`column`/`severity` and of
+// verification's `notes`; the values shown are verbatim. `s` = the steps that light it.
+const refusal: { t: string; s?: string }[] = [
+  { t: '{ "ok": true, "data": {' },
+  { t: '  "target": "Shop.OrderService.Checkout",' },
+  { t: '  "changedFiles": ["OrderService.cs"],' },
+  { t: '  "previewOnly": false,', s: '1' },
+  { t: '  "applied": false,', s: '2' },
+  { t: '  "verification": {', s: '2' },
+  { t: '    "compiles": false,', s: '2' },
+  { t: '    "introduced": [{', s: '2 3' },
+  { t: '      "file": "Cart.cs", "line": 5,', s: '3' },
+  { t: '      "id": "CS7036",', s: '3' },
+  { t: '      "message": "There is no argument given that', s: '3' },
+  { t: '        corresponds to the required parameter', s: '3' },
+  { t: "        'coupon' of 'OrderService.Checkout(int,", s: '3' },
+  { t: "        decimal, string)'\" }],", s: '3' },
+  { t: '    "scope": ["Shop"],', s: '5' },
+  { t: '    "scopeComplete": false },', s: '5' },
+  { t: '  "notes": ["Refused: this change introduces 1', s: '2' },
+  { t: '    compiler error(s) — nothing was written. …"]', s: '2' },
+  { t: '} }' },
+];
+
 const groupBlurb: Record<string, string> = {
   'Code navigation': 'Read-only. Retrieve structure instead of source.',
-  'Code editing': 'Write a member-level diff, not a whole-file rewrite. Preview by default.',
-  'Diagnostics & fixes': 'Analyze and auto-fix — the original surface.',
+  'Code editing': 'A member-level diff, not a whole-file rewrite. Preview by default, compiled before it is written.',
+  'Diagnostics & fixes': 'Analyze, auto-fix, check that it still compiles, and find clean examples for what no fixer can repair.',
 };
 ---
-<Base title="RoselineMCP — Roslyn code intelligence for AI agents" active="home">
-  <!-- ─────────────── HERO ─────────────── -->
-  <section class="hero">
-    <div class="wrap hero-grid">
-      <div class="hero-copy">
-        <span class="eyebrow">Roslyn code intelligence · MCP</span>
-        <h1>Your agent reads<br />the whole file.<br /><span class="hl">RoselineMCP reads the code.</span></h1>
-        <p class="lede">
-          A .NET server that gives Claude, Cursor, and Copilot a Roslyn view of your C# solution —
-          symbols, references, call graphs, surgical edits. Agents navigate by structure instead of
-          re-reading source. Measured <strong>{median}% fewer tokens</strong> (median) on real code.
-        </p>
-        <div class="hero-actions">
-          <a class="btn primary" href="#install">Install RoselineMCP</a>
-          <a class="btn ghost" href={base + 'benchmark'}>See the benchmark →</a>
-        </div>
-      </div>
-
-      <aside class="hero-side">
-        <div class="hero-install codeblock" id="hero-mcp">
-          <div class="cb-head"><span>claude · vs&nbsp;code · cursor</span></div>
-          <button class="copy" data-copy-target="#hero-mcp pre" aria-label="Copy config"><span class="copy-label">Copy</span></button>
-          <pre><code>{dnx}</code></pre>
-        </div>
-        <p class="hero-side-note mono">runs on demand · needs the .NET&nbsp;10 SDK</p>
-      </aside>
+<Base title="RoselineMCP · Roslyn code intelligence for AI agents" active="home">
+  <div class="split">
+    <div class="split-bar" aria-hidden="true">
+      <div class="wrap sb-row"><span class="sb-l mono">Read · Grep · Glob</span><span class="sb-r mono">RoselineMCP · Roslyn</span></div>
     </div>
-  </section>
 
-  <!-- ─────────────── SHOWCASE: the rose-line transform ─────────────── -->
-  <section class="showcase">
-    <div class="wrap">
-      <div class="showcase-head">
-        <span class="eyebrow">The idea</span>
-        <p>One <code>search_symbols</code> call returns the <em>shape</em> of a file. Real numbers from
-          this repo: <strong>2,093 tokens become 120</strong> — the agent gets what it needs, you skip the wall.</p>
+    <!-- HERO: the split, established. Three planes: a source wall, the outline cards, the headline. -->
+    <section class="hero" data-scene="hero">
+      <div class="hero-planes" aria-hidden="true">
+        <pre class="wall mono">{`    public async Task<SymbolSearchResponse> SearchSymbolsAsync(
+        string? project,
+        string? query,
+        string? file,
+        string[]? kinds,
+        int max,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(query) && string.IsNullOrWhiteSpace(file))
+        {
+            throw new ArgumentException("Provide a 'query' pattern to search symbols, or a 'file' to outline.");
+        }
+
+        using var loaded = await _projectLoader.LoadAsync(project, cancellationToken);
+        try
+        {
+            var kindFilter = NormalizeKinds(kinds);
+
+            var symbols = file != null
+                ? await OutlineFileAsync(loaded.Solution, loaded.Project, file, query, loaded.WorkspaceFailures, cancellationToken)
+                : await SearchSolutionAsync(loaded.Solution, loaded.Project, query!, cancellationToken);
+
+            var filtered = symbols.Where(s => MatchesKinds(s, kindFilter)).ToList();
+
+            var ordered = filtered
+                .OrderBy(s => SymbolResolver.LocationOf(s).Line ?? int.MaxValue)
+                .ThenBy(s => s.ToDisplayString(SymbolResolver.FullNameFormat), StringComparer.Ordinal)
+                .ToList();
+
+            Func<ISymbol, SymbolSummary> toSummary = file != null ? LeanOutlineSummary : SymbolResolver.ToSummary;
+            var capped = ordered.Take(Math.Max(1, max)).Select(toSummary).ToList();
+            RelativizePaths(capped, loaded.BaseDirectory);`}</pre>
       </div>
 
-      <figure class="transform" aria-label="RoselineMCP turns a 2,093-token file into a 120-token outline.">
-        <div class="tpanel file">
-          <div class="tp-head"><span class="mono">Program.cs · the whole file</span><span class="tp-cost mono">2,093 tokens</span></div>
-          <pre class="mono">{`if (args.Length > 0 && string.Equals(args[0], "guard", …))
+      <div class="wrap hero-grid">
+        <h1><span class="h-l">Your agent reads the whole file.</span> <span class="h-r">RoselineMCP reads the code.</span></h1>
+        <p class="side-cap l mono">CodeNavigationService.cs · {fmt(heroFile.wholeFile.tokens)} tokens</p>
+        <div class="hero-r">
+          <p class="side-cap r mono">its outline · {fmt(heroFile.tool.tokens)} tokens</p>
+            <ul class="cards" aria-hidden="true">
+              <li><span class="ck">class</span><span class="cs mono">CodeNavigationService</span></li>
+              <li><span class="ck">method</span><span class="cs mono">SearchSymbolsAsync(…)</span></li>
+              <li><span class="ck">method</span><span class="cs mono">GetSymbolInfoAsync(…)</span></li>
+              <li><span class="ck">method</span><span class="cs mono">FindReferencesAsync(…)</span></li>
+              <li><span class="ck">method</span><span class="cs mono">GetCallGraphAsync(…)</span></li>
+            </ul>
+          <p class="lede">A .NET MCP server that gives Claude, Cursor and Copilot the compiler’s view of your C# solution.</p>
+          <div class="hero-actions">
+            <a class="btn primary" href="#install">Install</a>
+            <a class="btn ghost" href={base + 'benchmark'}>See the benchmark</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- THE FOLD (peak): Program.cs squeezes to its measured token weight. Figures pinned by
+         MedianFigureContractTests; outline rows pinned by ShowcaseIllustrationContractTests. -->
+    <section class="fold" data-scene="fold" style={`--k:${foldRatio.toFixed(4)}`}>
+      <div class="fold-stage">
+        <div class="wrap">
+          <div class="showcase-head">
+            <p>One <code>search_symbols</code> call returns the <em>shape</em> of a file. Real numbers from
+              this repo: <strong>2,093 tokens become 120</strong>. The agent gets what it needs; you skip the wall.</p>
+          </div>
+
+          <figure class="transform" aria-label="RoselineMCP turns a 2,093-token file into a 120-token outline.">
+            <div class="tpanel file">
+              <div class="tp-head"><span class="mono">Program.cs · the whole file</span><span class="tp-cost mono">2,093 tokens</span></div>
+              <div class="tp-body">
+                <div class="squeeze"><pre class="mono">{`if (args.Length > 0 && string.Equals(args[0], "guard", …))
 {
     return await GuardClient.RunAsync(
         Console.In, Console.Out, Console.Error, ReadGuardOptions());
@@ -104,206 +176,172 @@ static IHostBuilder CreateHostBuilder(string[] args) =>
   Host.CreateDefaultBuilder(args)
     .ConfigureServices((ctx, services) =>
     {
-      services.AddMcpServer()
-        .WithStdioServerTransport()
+      services.AddMcpServer(…)
+        .WithStreamServerTransport(stdin, stdout)
         .WithToolsFromAssembly();
       services.AddSingleton<IMSBuildService, …>();
       services.AddSingleton<IDiffService, …>();
       services.AddSingleton<IProjectLoader, …>();
-      // …11 more registrations…
+      // …and the rest of the registrations…
     })
-    .ConfigureLogging(…);`}</pre>
-        </div>
+    .ConfigureLogging(…);`}</pre></div>
+                <div class="footprint" aria-hidden="true"><span class="footprint-label mono">{fmt(programCs.wholeFile.tokens - programCs.tool.tokens)} tokens it no longer reads</span></div>
+              </div>
+            </div>
 
-        <div class="roseline" aria-hidden="true">
-          <span class="rl-node mono">search_symbols</span>
-          <span class="rl-arrow mono">→</span>
-        </div>
+            <div class="roseline" aria-hidden="true">
+              <span class="rl-node mono">search_symbols</span>
+              <span class="rl-meter mono" data-meter data-from={programCs.wholeFile.tokens} data-to={programCs.tool.tokens}>{fmt(programCs.wholeFile.tokens)} → {fmt(programCs.tool.tokens)}</span>
+              <span class="rl-unit mono">tokens</span>
+            </div>
 
-        <div class="tpanel struct">
-          <div class="tp-head"><span class="mono">the outline it returns</span>
-            <span class="tp-save mono">120&nbsp;tokens</span><span class="pill write">−94%</span></div>
-          <div class="outrows">
-            <div class="orow"><span class="okind">class</span><span class="osig mono">Program</span><span class="oline mono">:259</span></div>
-            <div class="orow"><span class="okind">method</span><span class="osig mono">private static Program()</span><span class="oline mono">:262</span></div>
+            <div class="tpanel struct">
+              <div class="tp-head"><span class="mono">the outline it returns</span>
+                <span class="tp-save mono">120&nbsp;tokens</span><span class="pill write">−94%</span></div>
+              <div class="outrows">
+                <div class="orow"><span class="okind">class</span><span class="osig mono">Program</span><span class="oline mono">:260</span></div>
+                <div class="orow"><span class="okind">method</span><span class="osig mono">private static Program()</span><span class="oline mono">:263</span></div>
+              </div>
+              <p class="tp-note">Signatures and locations. No method bodies, no using directives, no wall.</p>
+            </div>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- LEDGER: the same rule at the scale of the whole benchmark, then what it does not mean. -->
+    <section class="ledger">
+      <div class="wrap">
+        <h2 data-rv>{median}% fewer tokens per call, measured on its own source.</h2>
+        <div class="bars" style={`--k:${ledgerRatio.toFixed(4)}`}>
+          <div class="bar-row l" data-rv>
+            <span class="bar-label">Reading the files</span>
+            <span class="bar"><span class="bar-fill"></span></span>
+            <span class="bar-n mono">{fmt(h.totalBaselineTokens)}</span>
           </div>
-          <p class="tp-note">Signatures and locations — no method bodies, no using directives, no wall.</p>
+          <div class="bar-row r" data-rv>
+            <span class="bar-label">The tools’ answers</span>
+            <span class="bar"><span class="bar-fill"></span></span>
+            <span class="bar-n mono">{fmt(h.totalToolTokens)}</span>
+          </div>
         </div>
-      </figure>
+        <p class="ledger-note" data-rv>{fmt(tasks)} navigation tasks swept over {fmt(data.metadata.symbolsSwept)} symbols, tokenized with a
+          real BPE tokenizer. Median {median}% per call, pooled {pooled}% size-weighted. Weak cases shown, not hidden. The bars are drawn
+          to that ratio. <a href={base + 'benchmark'}>Methodology and every suite</a>.</p>
+
+        <div class="honest" data-rv>
+          <h3>Per call is not per session.</h3>
+          <dl>
+            <div><dt class="mono">~50%</dt><dd>fewer tokens end to end when the agent was <em>forced</em> onto the tools, on a large repo. A ceiling, one run (n&nbsp;=&nbsp;1).</dd></div>
+            <div><dt class="mono">~13%</dt><dd>with the tools merely available and the model choosing for itself. One run (n&nbsp;=&nbsp;1).</dd></div>
+            <div><dt class="mono">~0</dt><dd>on tiny files: reading 30 lines is already cheap, so it breaks even or does slightly worse.</dd></div>
+          </dl>
+          <p class="muted small">From the <a href="https://github.com/Atypical-Consulting/RoselineMCP/blob/dev/docs/AGENT-BENCHMARK.md">end-to-end agent benchmark</a>. It
+            measures cost only; the one quality experiment was inconclusive.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- THE COMPILER, NOT A PARSER -->
+    <section class="roslyn">
+      <div class="wrap roslyn-grid">
+        <div class="rz-l">
+          <div class="rung" data-rv><span class="rung-tool mono">grep</span><span class="rung-what">sees text</span></div>
+          <div class="rung" data-rv><span class="rung-tool mono">tree-sitter</span><span class="rung-what">sees structure</span></div>
+        </div>
+        <div class="rz-r">
+          <div class="rung hl" data-rv><span class="rung-tool mono">Roslyn</span><span class="rung-what">sees your <em>program</em></span></div>
+          <h2 data-rv>Not a parser. The compiler.</h2>
+          <p data-rv>RoselineMCP is built on <a href="https://github.com/dotnet/roslyn">Roslyn</a>, the engine that compiles your
+            code in Visual Studio and the .NET SDK. It loads your real project graph through MSBuild, so it
+            knows the <code>Add</code> here is the <em>same</em> method as the call over there.</p>
+          <ul class="why" data-rv>
+            <li><strong>Exact references.</strong> <code>find_references</code> and call graphs follow real bindings, across projects.</li>
+            <li><strong>Real renames.</strong> <code>rename_symbol</code> updates symbols, not strings.</li>
+            <li><strong>Named gaps.</strong> An analyzer that fails to load is reported in <code>analyzerLoad</code>, never silently skipped.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- WRITES: the real response holds still while the reasons scroll past it. -->
+    <section class="writes" id="guard">
+      <div class="wrap writes-grid">
+        <div class="w-steps">
+          <h2>An edit that would break the build is never written.</h2>
+          <div class="step" data-step="1">
+            <h3>Preview unless you say otherwise.</h3>
+            <p><code>edit_member</code>, <code>rename_symbol</code> and <code>apply_fixes</code> return a diff and write nothing until
+              a call passes <code>previewOnly: false</code>.</p>
+          </div>
+          <div class="step" data-step="2">
+            <h3>Compiled before it touches disk.</h3>
+            <p>The candidate change is compiled in memory. If it introduces an error the call comes back
+              with <code>applied: false</code>, the diff, and the error. Nothing is
+              written. <code>allowIntroducedErrors: true</code> is the deliberate override.</p>
+          </div>
+          <div class="step" data-step="3">
+            <h3>Only what this edit broke.</h3>
+            <p>The gate counts <em>introduced</em> errors, so a branch that was already red stays editable. A project
+              that was never restored is left out of the verdict and named in a note, instead of drowning it in noise.</p>
+          </div>
+          <div class="step" data-step="4">
+            <h3>A person still says yes.</h3>
+            <p>Before writing, the server asks your client to confirm. Declining, or leaving it unanswered for five
+              minutes, turns the call into a preview. Operators on unattended hosts can switch this off.</p>
+          </div>
+          <div class="step" data-step="5">
+            <h3>The right checkout, or no write.</h3>
+            <p>Every response names the <code>resolvedPath</code> that answered. A write whose <code>project</code> is not an
+              absolute path is refused in a checkout that is, or has, a linked git worktree, where it could land in the wrong tree.</p>
+          </div>
+          <div class="step" data-step="6">
+            <h3>And for edits it did not make.</h3>
+            <p><code>check_compilation</code> answers “does it still build?” in under a second on a warm workspace. The
+              opt-in <strong>compile guard</strong> runs as a <code>PostToolUse</code> hook, so the compiler judges every
+              write, whichever tool made it. Silent when nothing broke; it reports, it cannot block.</p>
+            <div class="codeblock" id="guard-hook">
+              <div class="cb-head"><span>.claude/settings.json · or <code>roseline-mcp guard --print-hook</code></span></div>
+              <button class="copy" data-copy-target="#guard-hook pre"><span class="copy-label">Copy</span></button>
+              <pre><code>{guardHook}</code></pre>
+            </div>
+            <p class="muted small">Off by default: set <code>ROSELINE_RoselineMCP__Guard=true</code>. It opens a local, per-user socket;
+              read <a href="https://github.com/Atypical-Consulting/RoselineMCP/blob/dev/SECURITY.md#known-risk-the-compile-guard-endpoint">SECURITY.md</a> before
+              enabling it on a shared machine.</p>
+          </div>
+        </div>
+
+        <figure class="w-resp">
+          <figcaption class="mono">edit_member · real response, sample project</figcaption>
+          <pre class="json mono" data-json>{refusal.map((l) => <span class="jl" data-s={l.s}>{l.t}</span>)}</pre>
+          <p class="w-cap">Adding a required <code>coupon</code> parameter to <code>Checkout</code> breaks its one
+            caller in <code>Cart.cs</code>. Trimmed of the diff and a few fields; the values shown are verbatim.</p>
+        </figure>
+      </div>
+    </section>
+  </div>
+
+  <!-- COLLAPSE: the divider travels to the edge and the program side takes the page. -->
+  <section class="collapse" data-scene="collapse">
+    <div class="collapse-stage">
+      <div class="c-left" aria-hidden="true"><span class="mono">Read · Grep · Glob</span></div>
+      <div class="c-right">
+        <div class="wrap">
+          <h2>Stop feeding it whole files.</h2>
+          <p class="lede">Give your agent the compiler’s answer instead.</p>
+        </div>
+      </div>
+      <span class="c-line" aria-hidden="true"></span>
     </div>
   </section>
 
-  <!-- ─────────────── PROOF ─────────────── -->
-  <section class="proof">
-    <div class="wrap">
-      <div class="proof-grid">
-        <div class="proof-lead">
-          <span class="eyebrow">Measured, not marketed</span>
-          <h2>{median}% fewer tokens, on its own source.</h2>
-          <p>Every figure is a real string — the tool's actual output vs. the source an agent would
-            otherwise read, tokenized with a real BPE tokenizer, swept systematically
-            over {fmt(data.metadata.symbolsSwept)} symbols. Weak cases shown, not hidden.</p>
-          <a class="btn ghost" href={base + 'benchmark'}>Read the methodology →</a>
-        </div>
-        <div class="proof-stats">
-          <div class="pstat"><div class="pn save-big">{median}%</div><div class="pl">median per task</div></div>
-          <div class="pstat"><div class="pn">{pooled}%</div><div class="pl">pooled · size-weighted</div></div>
-          <div class="pstat"><div class="pn">{fmt(saved)}</div><div class="pl">tokens saved on the sample</div></div>
-          <div class="pstat"><div class="pn">{fmt(tasks)}</div><div class="pl">navigation tasks</div></div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ─────────────── POWERED BY ROSLYN ─────────────── -->
-  <section class="roslyn">
-    <div class="wrap">
-      <div class="sec-head">
-        <span class="eyebrow">Powered by Roslyn</span>
-        <h2>Not a parser. The compiler.</h2>
-        <p>RoselineMCP is built on <a href="https://github.com/dotnet/roslyn">Roslyn</a>, the .NET
-          Compiler Platform — the same engine that compiles your code in Visual Studio, <code>csc</code>,
-          and the .NET SDK. Every answer it gives is the compiler's answer, not a guess. That's the
-          difference between code intelligence you can act on and a fancy text search.</p>
-      </div>
-
-      <div class="roslyn-grid">
-        <div class="ladder" role="img" aria-label="grep sees text; tree-sitter sees structure; Roslyn sees your program.">
-          <div class="rung"><span class="rung-tool mono">grep</span><span class="rung-what">sees text</span></div>
-          <div class="rung"><span class="rung-tool mono">tree-sitter</span><span class="rung-what">sees structure</span></div>
-          <div class="rung hl"><span class="rung-tool mono">Roslyn</span><span class="rung-what">sees your <em>program</em></span></div>
-        </div>
-
-        <div class="why">
-          <div class="whyitem">
-            <h3>Semantic, not textual</h3>
-            <p>It resolves symbols, types, overloads, and generics across the whole solution — it knows the <code>Add</code> here is the <em>same</em> method as the call over there. Meaning, not string matches.</p>
-          </div>
-          <div class="whyitem">
-            <h3>Compiler-grade accuracy</h3>
-            <p><code>find_references</code> is exact. <code>rename_symbol</code> updates real references, not text. Call graphs follow real bindings — which is why the edits are safe and the navigation is precise.</p>
-          </div>
-          <div class="whyitem">
-            <h3>The whole solution, loaded</h3>
-            <p>MSBuildWorkspace loads your real project graph, references, and analyzers. RoselineMCP sees your code exactly the way it compiles — not a fuzzy approximation of it.</p>
-          </div>
-          <div class="whyitem">
-            <h3>First-party &amp; open source</h3>
-            <p>Roslyn is Microsoft's, powers every serious C# tool, and is <a href="https://github.com/dotnet/roslyn">open on GitHub</a>. RoselineMCP is a thin, honest layer on a foundation you already trust.</p>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ─────────────── INSTALL ─────────────── -->
-  <section id="install" class="install">
-    <div class="wrap">
-      <div class="sec-head">
-        <span class="eyebrow">Install</span>
-        <h2>One line. Any MCP client.</h2>
-        <p>RoselineMCP runs as a local stdio process your MCP client launches. Pick how you want it on
-          disk — the tools are identical.</p>
-      </div>
-
-      <div class="itabs" data-install-tabs>
-        <div class="itablist" role="tablist" aria-label="Install method">
-          <button class="itab" role="tab" id="tab-dnx" aria-controls="p-dnx" aria-selected="true">dnx <span class="tab-tag">recommended</span></button>
-          <button class="itab" role="tab" id="tab-mcpb" aria-controls="p-mcpb" aria-selected="false">Claude Desktop <span class="tab-tag">1-click</span></button>
-          <button class="itab" role="tab" id="tab-nuget" aria-controls="p-nuget" aria-selected="false">NuGet tool</button>
-          <button class="itab" role="tab" id="tab-docker" aria-controls="p-docker" aria-selected="false">Docker</button>
-        </div>
-
-        <div class="ipanel" id="p-dnx" role="tabpanel" aria-labelledby="tab-dnx">
-          <p>Any client that speaks <code>dnx</code> (the .NET <code>npx</code>) runs it on demand — no install step. Needs the .NET&nbsp;10 SDK. Add to your MCP config:</p>
-          <div class="codeblock" id="inst-dnx">
-            <div class="cb-head"><span>mcp.json / claude_desktop_config.json</span></div>
-            <button class="copy" data-copy-target="#inst-dnx pre"><span class="copy-label">Copy</span></button>
-            <pre><code>{dnx}</code></pre>
-          </div>
-        </div>
-
-        <div class="ipanel" id="p-mcpb" role="tabpanel" aria-labelledby="tab-mcpb" hidden>
-          <p>Download the bundle and open it — Claude&nbsp;Desktop shows an install dialog, no JSON to edit.
-            It launches via <code>dnx</code> under the hood, so the .NET&nbsp;10 SDK is still required.</p>
-          <p><a class="btn primary" href={base + 'releases'}>Get <code>RoselineMCP.mcpb</code> →</a></p>
-          <p class="muted small">Attached to every <a href={base + 'releases'}>release</a>.</p>
-        </div>
-
-        <div class="ipanel" id="p-nuget" role="tabpanel" aria-labelledby="tab-nuget" hidden>
-          <p>Installs the <code>roseline-mcp</code> command globally — offline, pinned to a version.</p>
-          <div class="codeblock" id="inst-nuget">
-            <div class="cb-head"><span>shell</span></div>
-            <button class="copy" data-copy-target="#inst-nuget pre"><span class="copy-label">Copy</span></button>
-            <pre><code>dotnet tool install -g RoselineMCP</code></pre>
-          </div>
-          <p class="muted small">Then set <code>"command": "roseline-mcp"</code> in your MCP config.</p>
-        </div>
-
-        <div class="ipanel" id="p-docker" role="tabpanel" aria-labelledby="tab-docker" hidden>
-          <p>Runs anywhere Docker does — no .NET install on the host.</p>
-          <div class="codeblock" id="inst-docker">
-            <div class="cb-head"><span>shell</span></div>
-            <button class="copy" data-copy-target="#inst-docker pre"><span class="copy-label">Copy</span></button>
-            <pre><code>docker run -i --rm phmatray/roseline-mcp:latest</code></pre>
-          </div>
-          <p class="muted small">The <code>-i</code> flag is required for stdio transport.</p>
-        </div>
-      </div>
-      <p class="clients muted">
-        Verified with <strong>Claude Desktop</strong>, <strong>VS&nbsp;Code</strong> (Copilot / MCP),
-        and <strong>Cursor</strong>. Per-client config in
-        the <a href="https://github.com/Atypical-Consulting/RoselineMCP#mcp-client-compatibility">README</a>.
-        Also listed in the <a href="https://registry.modelcontextprotocol.io">official MCP Registry</a>,
-        so registry-aware clients can find it by name.
-      </p>
-    </div>
-  </section>
-
-  <!-- ─────────────── COMPILE GUARD ─────────────── -->
-  <section id="guard" class="guard">
-    <div class="wrap">
-      <div class="sec-head">
-        <span class="eyebrow">Compile guard <span class="tab-tag">opt-in</span></span>
-        <h2>The compiler’s opinion, after every write.</h2>
-        <p>RoselineMCP’s write tools already refuse an edit that breaks the build. But an agent that
-          reaches for plain <code>Edit</code> never gets that verdict. The guard runs
-          as a <code>PostToolUse</code> hook, so the compiler judges every write — whichever tool made it.</p>
-      </div>
-
-      <div class="codeblock" id="guard-hook">
-        <div class="cb-head"><span>.claude/settings.json — or run <code>roseline-mcp guard --print-hook</code></span></div>
-        <button class="copy" data-copy-target="#guard-hook pre"><span class="copy-label">Copy</span></button>
-        <pre><code>{guardHook}</code></pre>
-      </div>
-
-      <ul class="glist">
-        <li><strong>Silence is the normal outcome.</strong> Nothing broke, nothing is said — no output,
-          no tokens.</li>
-        <li><strong>It never blames the branch you landed on.</strong> Only errors <em>this</em> edit
-          introduced are reported; pre-existing ones stay the branch’s problem.</li>
-        <li><strong>It reports; it cannot block.</strong> <code>PostToolUse</code> fires after the write
-          and carries no blocking decision — what it changes is that the agent finds out in the same
-          turn instead of three turns later.</li>
-        <li><strong>It fails quiet.</strong> Server off, slow, or the file isn’t C#? Exit 0, silent. A
-          guard that can’t inform must not be able to interrupt.</li>
-      </ul>
-
-      <p class="muted small">Off by default — set <code>ROSELINE_RoselineMCP__Guard=true</code>. It opens
-        a local, per-user socket;
-        read <a href="https://github.com/Atypical-Consulting/RoselineMCP/blob/dev/SECURITY.md#known-risk-the-compile-guard-endpoint">SECURITY.md</a> before
-        enabling it on a shared machine.</p>
-    </div>
-  </section>
-
-  <!-- ─────────────── TOOLS ─────────────── -->
+  <!-- TOOLS -->
   <section class="tools">
     <div class="wrap">
       <div class="sec-head">
-        <span class="eyebrow">The surface</span>
         <h2>{toolCountPhrase}. Structure in, tokens down.</h2>
         <p>{codeIntelligenceToolPhrase} on top of the original diagnostics
-          surface. <a href={base + 'tools'}>Full reference →</a></p>
+          surface. <a href={base + 'tools'}>Full reference</a></p>
       </div>
       {groups.map((g) => (
         <div class="tgroup">
@@ -322,84 +360,306 @@ static IHostBuilder CreateHostBuilder(string[] args) =>
     </div>
   </section>
 
+  <!-- INSTALL: the close. -->
+  <section id="install" class="install">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>One line. Any MCP client.</h2>
+        <p>RoselineMCP runs as a local stdio process your MCP client launches. Pick how you want it on
+          disk; the tools are identical.</p>
+      </div>
+
+      <div class="itabs" data-install-tabs>
+        <div class="itablist" role="tablist" aria-label="Install method">
+          <button class="itab" role="tab" id="tab-dnx" aria-controls="p-dnx" aria-selected="true">dnx <span class="tab-tag">recommended</span></button>
+          <button class="itab" role="tab" id="tab-mcpb" aria-controls="p-mcpb" aria-selected="false">Claude Desktop <span class="tab-tag">1-click</span></button>
+          <button class="itab" role="tab" id="tab-nuget" aria-controls="p-nuget" aria-selected="false">NuGet tool</button>
+          <button class="itab" role="tab" id="tab-docker" aria-controls="p-docker" aria-selected="false">Docker</button>
+        </div>
+
+        <div class="ipanel" id="p-dnx" role="tabpanel" aria-labelledby="tab-dnx">
+          <p>Any client that speaks <code>dnx</code> (the .NET <code>npx</code>) runs it on demand, with no install step.
+            Needs the .NET&nbsp;10 (LTS) or .NET&nbsp;11 SDK. Add to your MCP config:</p>
+          <div class="codeblock" id="inst-dnx">
+            <div class="cb-head"><span>mcp.json / claude_desktop_config.json</span></div>
+            <button class="copy" data-copy-target="#inst-dnx pre"><span class="copy-label">Copy</span></button>
+            <pre><code>{dnx}</code></pre>
+          </div>
+        </div>
+
+        <div class="ipanel" id="p-mcpb" role="tabpanel" aria-labelledby="tab-mcpb" hidden>
+          <p>Download the bundle and open it: Claude&nbsp;Desktop shows an install dialog, no JSON to edit.
+            It launches via <code>dnx</code> under the hood, so the .NET&nbsp;10 or 11 SDK is still required.</p>
+          <p><a class="btn primary" href={base + 'releases'}>Get <code>RoselineMCP.mcpb</code></a></p>
+          <p class="muted small">Attached to every <a href={base + 'releases'}>release</a>.</p>
+        </div>
+
+        <div class="ipanel" id="p-nuget" role="tabpanel" aria-labelledby="tab-nuget" hidden>
+          <p>Installs the <code>roseline-mcp</code> command globally, offline and pinned to a version. Needs the .NET&nbsp;10 (LTS) or .NET&nbsp;11 SDK.</p>
+          <div class="codeblock" id="inst-nuget">
+            <div class="cb-head"><span>shell</span></div>
+            <button class="copy" data-copy-target="#inst-nuget pre"><span class="copy-label">Copy</span></button>
+            <pre><code>dotnet tool install -g RoselineMCP</code></pre>
+          </div>
+          <p class="muted small">Then set <code>"command": "roseline-mcp"</code> in your MCP config.</p>
+        </div>
+
+        <div class="ipanel" id="p-docker" role="tabpanel" aria-labelledby="tab-docker" hidden>
+          <p>Runs anywhere Docker does, with no .NET install on the host.</p>
+          <div class="codeblock" id="inst-docker">
+            <div class="cb-head"><span>shell</span></div>
+            <button class="copy" data-copy-target="#inst-docker pre"><span class="copy-label">Copy</span></button>
+            <pre><code>docker run -i --rm phmatray/roseline-mcp:latest</code></pre>
+          </div>
+          <p class="muted small">The <code>-i</code> flag is required for stdio transport.</p>
+        </div>
+      </div>
+      <p class="clients muted">
+        Verified with <strong>Claude Desktop</strong>, <strong>VS&nbsp;Code</strong> (Copilot / MCP),
+        and <strong>Cursor</strong>. Per-client config in
+        the <a href="https://github.com/Atypical-Consulting/RoselineMCP#mcp-client-compatibility">README</a>.
+        Also listed in the <a href="https://registry.modelcontextprotocol.io">official MCP Registry</a>,
+        so registry-aware clients can find it by name.
+      </p>
+    </div>
+  </section>
+
+  <script>
+    // One shared progress value per scene, written as --p (0..1) on scroll. Everything that moves
+    // reads it through CSS (transform / opacity / clip-path only). Reduced motion: nothing is pinned
+    // or driven; the CSS shows each scene's finished, readable state instead.
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const root = document.documentElement;
+    const syncMotion = () => root.classList.toggle('motion-ok', !reduce.matches);
+    syncMotion();
+
+    const clamp = (v: number) => Math.min(1, Math.max(0, v));
+    const ease = (t: number) => 1 - Math.pow(1 - t, 3);
+    const scenes = Array.from(document.querySelectorAll<HTMLElement>('[data-scene]'));
+    const meter = document.querySelector<HTMLElement>('[data-meter]');
+    const fmt = (n: number) => n.toLocaleString('en-US');
+    const meterFinal = meter?.textContent ?? '';
+
+    let queued = false;
+    const update = () => {
+      queued = false;
+      if (reduce.matches) return;
+      const vh = window.innerHeight;
+      for (const s of scenes) {
+        const r = s.getBoundingClientRect();
+        if (r.bottom < -vh || r.top > 2 * vh) continue;
+        const travel = r.height - vh;
+        // Pinned scenes run while their sticky stage holds; the hero runs while it leaves the screen.
+        const p = s.dataset.scene === 'hero' ? clamp(-r.top / r.height) : clamp(-r.top / Math.max(1, travel));
+        s.style.setProperty('--p', p.toFixed(4));
+        if (s.dataset.scene === 'fold') {
+          const e = ease(clamp((p - 0.12) / 0.62));
+          s.style.setProperty('--e', e.toFixed(4));
+          if (meter) {
+            const from = Number(meter.dataset.from), to = Number(meter.dataset.to);
+            meter.textContent = fmt(Math.round(from + (to - from) * e));
+          }
+        }
+        if (s.dataset.scene === 'collapse') s.style.setProperty('--e', ease(clamp((p - 0.1) / 0.7)).toFixed(4));
+      }
+    };
+    const queue = () => { if (!queued) { queued = true; requestAnimationFrame(update); } };
+    // Reduced motion switched on mid-scroll: drop the driven values so the CSS finished state shows.
+    reduce.addEventListener('change', () => {
+      syncMotion();
+      if (!reduce.matches) return queue();
+      for (const s of scenes) { s.style.removeProperty('--p'); s.style.removeProperty('--e'); }
+      if (meter) meter.textContent = meterFinal;
+    });
+    window.addEventListener('scroll', queue, { passive: true });
+    window.addEventListener('resize', queue);
+    update();
+
+    // Entrances: fade in once, the first time each block is seen.
+    const seen = new IntersectionObserver((entries) => {
+      for (const en of entries) if (en.isIntersecting) { en.target.classList.add('in'); seen.unobserve(en.target); }
+    }, { rootMargin: '0px 0px -12% 0px' });
+    document.querySelectorAll('[data-rv]').forEach((el) => seen.observe(el));
+
+    // The response panel lights the lines the step in the middle of the screen is about.
+    const json = document.querySelector<HTMLElement>('[data-json]');
+    const steps = new IntersectionObserver((entries) => {
+      for (const en of entries) {
+        if (!en.isIntersecting || !json) continue;
+        const n = (en.target as HTMLElement).dataset.step ?? '';
+        json.dataset.active = n;
+        document.querySelectorAll('.step').forEach((st) => st.classList.toggle('on', st === en.target));
+      }
+    }, { rootMargin: '-45% 0px -45% 0px' });
+    document.querySelectorAll('.step').forEach((el) => steps.observe(el));
+  </script>
+
   <style>
-    /* COMPILE GUARD */
-    .guard { background: var(--surface); }
-    .guard .codeblock { max-width: 62ch; }
-    .glist { list-style: none; padding: 0; margin: 1.6rem 0 1rem; display: grid; gap: .75rem;
-      grid-template-columns: repeat(auto-fit, minmax(min(100%, 26ch), 1fr)); }
-    .glist li { padding: .8rem 1rem; border-radius: 11px; background: var(--bg); border: 1px solid var(--line);
-      font-size: .88rem; color: var(--ink-2); line-height: 1.55; }
-    .glist strong { color: var(--ink); }
+    /* ── The split: one vertical divider is this page's chrome. Labels ride under the site header. ── */
+    :global(main) { --chrome: 62px; }
+    .split { position: relative; --chrome: 92px; }
+    .split::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: var(--line); z-index: 0; }
+    .split > section { position: relative; border-top: none; }
+    /* A thin toolbar glued under the site header for as long as the split lasts: the two sides, named. */
+    .split-bar { position: sticky; top: 62px; z-index: 30; height: 30px; border-bottom: 1px solid var(--line);
+      background: color-mix(in srgb, var(--paper) 90%, transparent); backdrop-filter: saturate(1.4) blur(8px); }
+    .sb-row { display: flex; justify-content: space-between; align-items: center; height: 100%; }
+    .sb-l, .sb-r { font-size: .66rem; letter-spacing: .14em; text-transform: uppercase; }
+    .sb-l { color: var(--rose-ink); }
+    .sb-r { color: var(--teal-ink); }
 
-    /* HERO */
-    .hero { padding-top: 3.4rem; padding-bottom: 3.4rem; }
-    .hero-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); gap: 3rem; align-items: center; }
-    .hero-copy h1 { margin: 1.1rem 0 1.2rem; }
-    .hero-copy h1 .hl { color: var(--rose); }
-    .hero-actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.7rem; }
-    .hero-side { align-self: center; }
-    .hero-install { box-shadow: var(--shadow); }
-    .hero-install .cb-head span { text-transform: uppercase; letter-spacing: .1em; }
-    .hero-side-note { margin: .7rem .2rem 0; font-size: .72rem; color: var(--muted); text-align: right; }
+    /* ── HERO ── */
+    .hero { padding: 0; min-height: min(88svh, 820px); display: grid; align-items: center; overflow: hidden; --p: 0; }
+    .hero-planes { position: absolute; inset: 0; pointer-events: none; }
+    .wall { position: absolute; top: 4.5rem; left: 0; width: 50%; margin: 0; padding: 0 1.5rem 0 max(1.5rem, calc(50vw - 560px));
+      font-size: .74rem; line-height: 1.7; color: var(--ink-2); opacity: .16; white-space: pre; overflow: hidden;
+      -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent 95%);
+      mask-image: linear-gradient(180deg, #000 55%, transparent 95%);
+      transform: translate3d(0, calc(var(--p) * -20px), 0); }
+    .cards { list-style: none; margin: .7rem 0 0; padding: 0; display: grid; gap: .4rem; max-width: 330px;
+      transform: translate3d(0, calc(var(--p) * -70px), 0); }
+    .cards li { display: flex; align-items: baseline; gap: .55rem; padding: .4rem .7rem; border-radius: 10px;
+      background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); opacity: .9; }
+    .cards li:nth-child(odd) { transform: translateX(calc(-1.5rem - 12px)); }
+    .ck { font-family: var(--mono); font-size: .62rem; text-transform: uppercase; letter-spacing: .05em; color: var(--teal-ink);
+      background: var(--teal-soft); border-radius: 5px; padding: .1rem .38rem; flex: none; }
+    .cs { font-size: .8rem; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-    /* SHOWCASE / TRANSFORM SIGNATURE */
-    .showcase { background: var(--surface); }
-    .showcase-head { margin-bottom: 1.6rem; }
-    .showcase-head p { font-size: 1.08rem; margin: .55rem 0 0; max-width: 66ch; color: var(--ink-2); }
+    .hero-grid { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 3rem; width: 100%;
+      padding-top: 4rem; padding-bottom: 3.5rem; }
+    .hero h1 { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; column-gap: 3rem; margin: 0 0 1.1rem;
+      font-size: clamp(2.1rem, 4.2vw, 3.4rem); }
+    .h-l { color: var(--ink-2); font-weight: 520; max-width: 11ch; }
+    .h-r { color: var(--ink); max-width: 11ch; }
+    .side-cap { margin: 0; font-size: .72rem; letter-spacing: .04em; }
+    .side-cap.l { color: var(--rose-ink); align-self: start; }
+    .side-cap.r { color: var(--teal-ink); }
+    .hero-r .lede { margin: 1.1rem 0 0; font-size: 1.1rem; max-width: 40ch; }
+    .hero-actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.5rem; }
+
+    /* ── THE FOLD (peak) ── */
+    .fold { padding: 0; --p: 0; --e: 1; }
+    :global(.motion-ok) .fold { height: 280vh; --e: 0; }
+    .fold-stage { padding: 3.6rem 0; }
+    :global(.motion-ok) .fold-stage { position: sticky; top: var(--chrome); min-height: calc(100svh - var(--chrome)); display: grid; align-items: center; padding: 2.6rem 0 1.6rem; }
+    .showcase-head { margin-bottom: 1.4rem; max-width: min(66ch, calc(50% - 2.5rem)); }
+    .showcase-head p { font-size: 1.08rem; margin: 0; color: var(--ink-2); }
+    .fold-stage > .wrap { min-width: 0; width: 100%; }
+    .transform > * { min-width: 0; }
     .transform { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) 132px minmax(0, 1fr); align-items: stretch; }
     .tpanel { border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; }
-    .tpanel.file { background: var(--code-bg); border: 1px solid var(--code-line); box-shadow: var(--shadow); }
-    .tpanel.struct { background: var(--inset); border: 1px solid var(--line); box-shadow: var(--shadow); }
+    .tpanel.file { overflow: visible; }
+    .tpanel.file .tp-head { background: var(--code-bg); border: 1px solid var(--code-line); border-radius: 14px 14px 0 0; }
+    .tpanel.struct { background: var(--inset); border: 1px solid var(--line); box-shadow: var(--shadow); align-self: start; }
     .tp-head { display: flex; align-items: center; gap: .5rem; padding: .6rem .9rem; font-size: .72rem; letter-spacing: .03em; flex: none; }
     .tpanel.file .tp-head { color: var(--code-dim); border-bottom: 1px solid var(--code-line); }
     .tpanel.struct .tp-head { color: var(--muted); border-bottom: 1px solid var(--line); }
     .tp-cost { margin-left: auto; color: #ff9bb6; }
     .tp-save { margin-left: auto; color: var(--teal-ink); }
-    .tpanel.file pre { flex: 1; margin: 0; padding: .85rem 1rem; font-size: .72rem; line-height: 1.62; color: var(--code-dim);
-      overflow: hidden; white-space: pre; -webkit-mask-image: linear-gradient(180deg, #000 82%, transparent); mask-image: linear-gradient(180deg, #000 82%, transparent); }
+    .tp-body { position: relative; flex: 1; }
+    /* The footprint is the file's original footprint, drawn as a dimension outline once it has been squeezed out. */
+    .footprint { position: absolute; inset: 0; border: 1px dashed color-mix(in srgb, var(--rose) 55%, transparent); border-top: none;
+      border-radius: 0 0 14px 14px; opacity: var(--e); pointer-events: none; display: grid; place-items: center; }
+    .footprint-label { font-size: .74rem; letter-spacing: .04em; color: var(--rose-ink); }
+    /* The signature move: the code is squeezed to exactly --k (tool tokens / file tokens). */
+    .squeeze { transform-origin: 50% 0; transform: scaleY(calc(1 - (1 - var(--k)) * var(--e))); background: var(--code-bg);
+      border: 1px solid var(--code-line); border-top: none; border-radius: 0 0 14px 14px; box-shadow: var(--shadow); }
+    .squeeze pre { margin: 0; padding: .85rem 1rem; font-size: .7rem; line-height: 1.58; color: var(--code-dim);
+      overflow: hidden; white-space: pre; opacity: calc(1 - var(--e) * .7); max-height: calc(100svh - var(--chrome) - 13rem);
+      -webkit-mask-image: linear-gradient(180deg, #000 85%, transparent); mask-image: linear-gradient(180deg, #000 85%, transparent); }
     .outrows { padding: .8rem .7rem; display: flex; flex-direction: column; gap: .4rem; }
-    .orow { display: flex; align-items: baseline; gap: .55rem; padding: .42rem .6rem; border-radius: 9px; background: var(--surface); border: 1px solid var(--line); }
+    .orow { display: flex; align-items: baseline; gap: .55rem; padding: .42rem .6rem; border-radius: 9px; background: var(--surface); border: 1px solid var(--line);
+      opacity: calc(.25 + var(--e) * .75); transform: translate3d(calc((1 - var(--e)) * -18px), 0, 0); }
     .okind { font-family: var(--mono); font-size: .64rem; text-transform: uppercase; letter-spacing: .05em; color: var(--teal-ink); background: var(--teal-soft); border-radius: 5px; padding: .12rem .4rem; flex: none; }
     .osig { font-size: .8rem; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
     .oline { margin-left: auto; color: var(--muted); font-size: .72rem; flex: none; }
-    .tp-note { padding: .1rem .9rem 1rem; margin: auto 0 0; font-size: .78rem; color: var(--muted); }
+    .tp-note { padding: .1rem .9rem 1rem; margin: 0; font-size: .78rem; color: var(--muted); }
+    .roseline { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .45rem; }
+    .roseline::before { content: ""; position: absolute; top: 8%; bottom: 8%; left: 50%; width: 2px; transform: translateX(-50%); background: var(--rose); opacity: .45; }
+    .rl-node { position: relative; z-index: 1; font-size: .68rem; color: #fff; background: var(--rose); border-radius: 999px; padding: .34rem .62rem; white-space: nowrap; }
+    .rl-meter { position: relative; z-index: 1; font-size: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink);
+      background: var(--paper); padding: .15rem .4rem; border-radius: 8px; }
+    .rl-unit { position: relative; z-index: 1; font-size: .64rem; color: var(--muted); background: var(--paper); padding: 0 .3rem; text-transform: uppercase; letter-spacing: .08em; }
 
-    .roseline { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .5rem; }
-    .roseline::before { content: ""; position: absolute; top: 12%; bottom: 12%; left: 50%; width: 2px; transform: translateX(-50%);
-      background: linear-gradient(var(--rose), var(--rose)); opacity: .5; }
-    .rl-node { position: relative; z-index: 1; font-size: .68rem; color: #fff; background: var(--rose);
-      border-radius: 999px; padding: .34rem .62rem; white-space: nowrap; box-shadow: 0 0 0 6px var(--rose-soft); }
-    .rl-arrow { position: relative; z-index: 1; color: var(--rose); font-size: 1.1rem; line-height: 1; }
+    /* ── LEDGER ── */
+    .split > .ledger { z-index: 1; background: var(--surface); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+    .ledger h2 { max-width: 22ch; }
+    .bars { --k: 1; display: grid; gap: .9rem; margin: 1.6rem 0 1.2rem; }
+    .bar-row { display: grid; grid-template-columns: 11rem minmax(0, 1fr) 7.5rem; align-items: center; gap: 1rem; }
+    .bar-label { font-size: .9rem; color: var(--ink-2); }
+    .bar { height: 14px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+    .bar-fill { display: block; height: 100%; border-radius: 4px; transform-origin: 0 50%; transition: transform 900ms cubic-bezier(0.23, 1, 0.32, 1); }
+    .bar-row.l .bar-fill { background: var(--rose); transform: scaleX(1); }
+    .bar-row.r .bar-fill { background: var(--teal); transform: scaleX(var(--k)); }
+    :global(.motion-ok) .bar-row:not(.in) .bar-fill { transform: scaleX(0); }
+    .bar-n { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); }
+    .ledger-note { max-width: 70ch; font-size: .95rem; }
+    .honest { margin-top: 2.4rem; padding-top: 1.6rem; border-top: 1px solid var(--line); }
+    .honest h3 { font-size: 1.35rem; margin-bottom: 1rem; }
+    .honest dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.4rem 2rem; margin: 0 0 1rem; }
+    .honest dt { font-size: 1.9rem; font-weight: 560; color: var(--ink); line-height: 1; margin-bottom: .45rem; font-variant-numeric: tabular-nums; }
+    .honest dd { margin: 0; font-size: .9rem; color: var(--ink-2); }
+    .small { font-size: .84rem; }
 
-    /* PROOF */
-    .proof-grid { display: grid; grid-template-columns: 1.1fr 1fr; gap: 2.6rem; align-items: center; }
-    .proof-lead h2 { margin: .9rem 0 .7rem; }
-    .proof-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; box-shadow: var(--shadow); }
-    .pstat { background: var(--surface); padding: 1.35rem 1.3rem; }
-    .pstat .pn { font-family: var(--display); font-size: clamp(1.9rem, 4vw, 2.6rem); font-weight: 640; letter-spacing: -0.03em; color: var(--ink); line-height: 1; }
-    .pstat .pn.save-big { color: var(--teal-ink); }
-    .pstat .pl { margin-top: .5rem; font-size: .82rem; color: var(--muted); }
-
-    /* POWERED BY ROSLYN */
-    .roslyn { background: var(--surface); }
-    .roslyn-grid { display: grid; grid-template-columns: minmax(0, 260px) minmax(0, 1fr); gap: 2.8rem; align-items: start; margin-top: .5rem; }
-    .ladder { position: relative; display: flex; flex-direction: column; gap: 1.7rem; padding-left: 1.5rem; }
-    .ladder::before { content: ""; position: absolute; left: 5px; top: 10px; bottom: 10px; width: 2px; border-radius: 2px; background: linear-gradient(var(--line), var(--rose)); }
-    .rung { position: relative; }
-    .rung::before { content: ""; position: absolute; left: calc(-1.5rem + 1px); top: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--surface); border: 2px solid var(--line); }
-    .rung.hl::before { background: var(--rose); border-color: var(--rose); box-shadow: 0 0 0 5px var(--rose-soft); }
-    .rung-tool { display: block; font-size: 1rem; color: var(--ink-2); line-height: 1.2; }
+    /* ── ROSLYN ── */
+    .roslyn-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 3rem; align-items: start; }
+    .rz-l { display: grid; gap: 1.6rem; justify-items: end; text-align: right; padding-top: .3rem; }
+    .rung-tool { display: block; font-size: 1.05rem; color: var(--muted); line-height: 1.2; }
     .rung-what { color: var(--muted); font-size: .9rem; }
-    .rung.hl .rung-tool { font-size: 1.5rem; color: var(--rose); font-weight: 500; letter-spacing: -.01em; }
+    .rung.hl { margin-bottom: 1rem; }
+    .rung.hl .rung-tool { font-size: 1.7rem; color: var(--rose); font-weight: 500; letter-spacing: -.01em; }
     .rung.hl .rung-what { color: var(--ink); font-size: 1.05rem; }
     .rung.hl .rung-what em { color: var(--rose); font-style: normal; font-weight: 600; }
-    .why { display: grid; grid-template-columns: 1fr 1fr; gap: 1.4rem 1.9rem; }
-    .whyitem h3 { margin: 0 0 .35rem; font-size: 1.05rem; }
-    .whyitem p { margin: 0; font-size: .92rem; }
-    @media (max-width: 900px) { .roslyn-grid { grid-template-columns: 1fr; gap: 2rem; } .why { grid-template-columns: 1fr; } }
+    .rz-r p { max-width: 54ch; }
+    .why { list-style: none; padding: 0; margin: 1.2rem 0 0; display: grid; gap: .7rem; }
+    .why li { font-size: .92rem; color: var(--ink-2); }
 
-    /* INSTALL — tabs */
+    /* ── WRITES ── */
+    .writes-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 3rem; align-items: start; }
+    .w-steps { padding-right: .5rem; }
+    .w-steps h2 { margin-bottom: 1.8rem; max-width: 18ch; }
+    .step { padding: 1.1rem 0 2.2rem; opacity: .55; transition: opacity 180ms cubic-bezier(0.23, 1, 0.32, 1); }
+    .step.on, .step:last-child { opacity: 1; }
+    .step h3 { margin-bottom: .35rem; }
+    .step p { margin: 0; font-size: .94rem; max-width: 52ch; }
+    .step .codeblock { margin: 1rem 0 .8rem; }
+    .w-resp { margin: 0; position: sticky; top: calc(var(--chrome) + 2rem); }
+    .w-resp figcaption { font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; color: var(--teal-ink); margin-bottom: .55rem; }
+    .json { margin: 0; padding: 1rem 1.1rem; border-radius: 12px; background: var(--code-bg); border: 1px solid var(--code-line); box-shadow: var(--shadow);
+      font-size: .74rem; line-height: 1.6; color: var(--code-dim); white-space: pre; overflow-x: auto; }
+    .jl { display: block; padding: 0 .3rem; margin: 0 -.3rem; border-radius: 4px; transition: color 160ms ease-out, background-color 160ms ease-out; }
+    .json[data-active="1"] .jl[data-s~="1"], .json[data-active="2"] .jl[data-s~="2"], .json[data-active="3"] .jl[data-s~="3"],
+    .json[data-active="5"] .jl[data-s~="5"] { color: var(--code-fg); background: rgba(255, 79, 128, .16); }
+    .w-cap { font-size: .84rem; color: var(--muted); margin: .7rem 0 0; }
+
+    /* ── COLLAPSE: the divider slides to the left edge; the program side wipes across the page. ── */
+    .collapse { padding: 0; border-top: none; --e: 1; }
+    :global(.motion-ok) .collapse { height: 170vh; --e: 0; }
+    .collapse-stage { position: relative; min-height: 52vh; display: grid; align-items: center; overflow: hidden; }
+    :global(.motion-ok) .collapse-stage { position: sticky; top: var(--chrome); min-height: calc(100svh - var(--chrome)); }
+    .c-left { position: absolute; inset: 0 50% 0 0; display: grid; place-items: center; color: var(--rose-ink); font-size: .8rem; letter-spacing: .14em; text-transform: uppercase;
+      opacity: calc(1 - var(--e)); transform: translate3d(calc(var(--e) * -30%), 0, 0); }
+    .c-right { position: relative; z-index: 1; background: var(--surface); padding: 4rem 0; height: 100%; display: grid; align-items: center;
+      clip-path: inset(0 0 0 calc(50% * (1 - var(--e)))); }
+    .c-right h2 { font-size: clamp(2.2rem, 5.4vw, 4.2rem); max-width: 14ch; margin-bottom: .6rem; transform: translate3d(calc((1 - var(--e)) * 50vw), 0, 0); }
+    .c-right .lede { margin: 0; transform: translate3d(calc((1 - var(--e)) * 50vw), 0, 0); }
+    .c-line { position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; background: var(--teal); z-index: 2; transform: translate3d(calc(var(--e) * -50vw), 0, 0); }
+
+    /* ── TOOLS ── */
+    .tools { background: var(--surface); border-top: none; }
+    .tgroup { margin-bottom: 1.8rem; }
+    .tg-head { display: flex; align-items: baseline; gap: .8rem; flex-wrap: wrap; margin-bottom: .8rem; padding-bottom: .5rem; border-bottom: 1px solid var(--line); }
+    .tg-head h3 { margin: 0; }
+    .tg-blurb { color: var(--muted); font-size: .86rem; }
+    .tgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: .8rem; }
+    .tcard { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: .95rem 1rem; transition: border-color 140ms ease-out, transform 140ms ease-out; }
+    @media (hover: hover) and (pointer: fine) { .tcard:hover { border-color: color-mix(in srgb, var(--rose) 30%, var(--line)); transform: translateY(-2px); } }
+    .tc-top { display: flex; align-items: center; gap: .5rem; margin-bottom: .4rem; }
+    .tc-top code { background: none; border: none; padding: 0; color: var(--ink); font-size: .94rem; }
+    .tc-top .pill { margin-left: auto; }
+    .tcard p { margin: 0; font-size: .88rem; }
+
+    /* ── INSTALL ── */
     .itabs { max-width: 760px; }
     .itablist { display: inline-flex; flex-wrap: wrap; gap: .25rem; padding: .3rem; background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 1.2rem; }
     .itab { font-family: var(--mono); font-size: .88rem; color: var(--ink-2); background: transparent; border: 1px solid transparent; border-radius: 9px; padding: .5rem .9rem; cursor: pointer; display: inline-flex; align-items: center; gap: .5rem; transition: color .12s ease; }
@@ -410,33 +670,58 @@ static IHostBuilder CreateHostBuilder(string[] args) =>
     .ipanel p { font-size: .95rem; margin: 0 0 .8rem; max-width: 66ch; }
     .ipanel .codeblock { max-width: 620px; }
     .ipanel p.small { margin-top: .7rem; }
-    .small { font-size: .84rem; }
     .clients { margin-top: 1.8rem; font-size: .92rem; }
 
-    /* TOOLS */
-    .tgroup { margin-bottom: 1.8rem; }
-    .tg-head { display: flex; align-items: baseline; gap: .8rem; flex-wrap: wrap; margin-bottom: .8rem; padding-bottom: .5rem; border-bottom: 1px solid var(--line); }
-    .tg-head h3 { margin: 0; }
-    .tg-blurb { color: var(--muted); font-size: .86rem; }
-    .tgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: .8rem; }
-    .tcard { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: .95rem 1rem; transition: border-color .12s ease, transform .12s ease; }
-    .tcard:hover { border-color: color-mix(in srgb, var(--rose) 30%, var(--line)); transform: translateY(-2px); }
-    .tc-top { display: flex; align-items: center; gap: .5rem; margin-bottom: .4rem; }
-    .tc-top code { background: none; border: none; padding: 0; color: var(--ink); font-size: .94rem; }
-    .tc-top .pill { margin-left: auto; }
-    .tcard p { margin: 0; font-size: .88rem; }
+    /* ── Entrances (only when motion is allowed and JS ran) ── */
+    :global(.motion-ok) [data-rv] { opacity: 0; transform: translate3d(0, 14px, 0); transition: opacity 520ms cubic-bezier(0.23, 1, 0.32, 1), transform 520ms cubic-bezier(0.23, 1, 0.32, 1); }
+    :global(.motion-ok) [data-rv].in { opacity: 1; transform: none; }
 
+    /* ── Reduced motion: every scene in its finished, readable state, nothing pinned. ── */
+    @media (prefers-reduced-motion: reduce) {
+      .wall, .cards { transform: none; }
+      .cards li:nth-child(odd) { transform: none; }
+      .orow { opacity: 1; transform: none; }
+      .rl-meter { font-size: 1.05rem; white-space: nowrap; }
+    }
+
+    /* ── Tablet ── */
     @media (max-width: 940px) {
-      .hero-grid, .proof-grid { grid-template-columns: 1fr; gap: 2rem; }
-      .hero-side-note { text-align: left; }
-      .install-grid { grid-template-columns: 1fr; }
+      .hero h1 { font-size: clamp(2rem, 5.2vw, 3rem); }
     }
+
+    /* ── Phone: the split becomes a stack, each half tagged. Re-composed, not shrunk. ── */
     @media (max-width: 820px) {
+      .split::before, .split-bar { display: none; }
+      .split { --chrome: 62px; }
+      .hero { min-height: auto; }
+      .wall { width: 100%; top: 1rem; padding: 0 1.5rem; opacity: .1; }
+      .cards li:nth-child(odd) { transform: none; }
+      .hero-grid, .hero h1, .roslyn-grid, .writes-grid { grid-template-columns: minmax(0, 1fr); }
+      .hero-grid { padding-top: 3rem; padding-bottom: 3rem; }
+      .hero h1 { row-gap: .5rem; }
+      .h-l, .h-r { max-width: none; }
+      .side-cap.l { order: -1; margin-bottom: .6rem; }
+      :global(.motion-ok) .fold { height: 230vh; }
+      :global(.motion-ok) .fold-stage { align-items: start; padding-top: 1.2rem; }
+      .showcase-head { max-width: none; }
+      .showcase-head p { font-size: .95rem; }
       .transform { grid-template-columns: 1fr; }
-      .roseline { flex-direction: row; height: 60px; }
-      .roseline::before { top: 50%; bottom: auto; left: 10%; right: 10%; width: auto; height: 2px; transform: translateY(-50%); }
-      .rl-arrow { transform: rotate(90deg); }
+      .squeeze pre { font-size: .6rem; line-height: 1.5; max-height: 34svh; }
+      .roseline { flex-direction: row; height: 58px; gap: .6rem; }
+      .roseline::before { top: 50%; bottom: auto; left: 6%; right: 6%; width: auto; height: 2px; transform: translateY(-50%); }
+      .rl-meter { font-size: 1.15rem; }
+      .tp-note { display: none; }
+      .bar-row { grid-template-columns: 1fr auto; row-gap: .35rem; }
+      .bar-row .bar { grid-column: 1 / -1; grid-row: 2; }
+      .honest dl { grid-template-columns: 1fr; }
+      .rz-l { justify-items: start; text-align: left; grid-auto-flow: column; justify-content: start; gap: 1.6rem; margin-bottom: 1.2rem; }
+      .w-resp { position: static; margin-top: 1.2rem; }
+      .step { opacity: 1; padding-bottom: 1.4rem; }
+      .c-left { display: none; }
+      .c-line { display: none; }
+      .c-right { clip-path: none; padding: 3rem 0; }
+      .c-right h2, .c-right .lede { transform: none; opacity: calc(.2 + var(--e) * .8); }
+      :global(.motion-ok) .collapse { height: 120vh; }
     }
-    @media (max-width: 560px) { .proof-stats { grid-template-columns: 1fr; } }
   </style>
 </Base>
