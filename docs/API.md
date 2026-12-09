@@ -1150,6 +1150,10 @@ the whole type (#305).
 }
 ```
 
+The text `replace` and `add` insert takes the line ending the file already uses (its first line
+break), whatever `newSource`, `Environment.NewLine` or an `.editorconfig` `end_of_line` says, so an
+edit never leaves the file with mixed line endings (#308).
+
 ### RenameSymbol
 
 Rename a symbol and update every reference across the solution using Roslyn's rename engine;

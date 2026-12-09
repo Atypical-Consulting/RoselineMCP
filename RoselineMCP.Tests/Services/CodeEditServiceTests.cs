@@ -256,6 +256,34 @@ public class CodeEditServiceTests
         ex.Message.ShouldContain("would delete the whole type");
     }
 
+    [Theory]
+    [InlineData("\n", "add", "Options", "public int B { get; set; }")]
+    [InlineData("\n", "add", "Options", "public int B()\r\n{\r\n    return 1;\r\n}")]
+    [InlineData("\n", "replace", "A", "public int A\r\n{\r\n    get;\r\n    set;\r\n}")]
+    [InlineData("\r\n", "add", "Options", "public int B()\n{\n    return 1;\n}")]
+    [InlineData("\r\n", "replace", "A", "public int A\n{\n    get;\n    set;\n}")]
+    public async Task EditMember_Writes_The_Line_Ending_The_File_Already_Uses(
+        string eol, string operation, string symbol, string newSource)
+    {
+        var code = "namespace Demo;\n\npublic class Options\n{\n    public int A { get; set; }\n}\n".Replace("\n", eol);
+
+        var (result, onDisk) = await RunAgainstDiskAsync(code, service => service.EditMemberAsync(
+            "Demo", symbol, operation, newSource, previewOnly: false, cancellationToken: CancellationToken.None),
+            fileName: "Options.cs");
+
+        result.Applied.ShouldBeTrue();
+        var crlf = onDisk.Split("\r\n").Length - 1;
+        var lf = onDisk.Split('\n').Length - 1;
+        if (eol == "\n")
+        {
+            crlf.ShouldBe(0, onDisk);
+        }
+        else
+        {
+            lf.ShouldBe(crlf, onDisk);
+        }
+    }
+
     [Fact]
     public async Task RenameSymbol_Preview_Produces_Diff_Without_Writing()
     {
