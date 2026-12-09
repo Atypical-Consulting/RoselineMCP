@@ -14,7 +14,9 @@ public interface ICodeEditService
     /// <summary>
     /// Replaces, adds, or deletes a single type member. For <c>replace</c>/<c>delete</c>,
     /// <paramref name="symbol"/> is the member; for <c>add</c>, it is the container type and
-    /// <paramref name="newSource"/> is the member declaration to insert.
+    /// <paramref name="newSource"/> is the member declaration to insert. <paramref name="newSource"/> may
+    /// hold several members: <c>replace</c> puts the first in the target's place and inserts the rest
+    /// right after it, <c>add</c> appends them all.
     /// </summary>
     /// <param name="project">Project name, directory, <c>.csproj</c> or <c>.sln</c> path; auto-discovered when null.</param>
     /// <param name="symbol">The member to edit, or the container type for <c>add</c>.</param>

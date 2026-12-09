@@ -29,7 +29,7 @@ public static class EditMemberTool
     /// tool *can* write a file when preview mode is turned off.
     /// </remarks>
     [McpServerTool(Title = "Edit Member", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false, UseStructuredContent = true)]
-    [Description("Surgically replace, add, or delete a single C# member (method/property/field/etc.) and return a unified diff — instead of rewriting the whole file. Defaults to preview mode: with previewOnly left unset (or true), no files are changed. Pass previewOnly=false explicitly to write the change to disk. Limitations: one member at a time; refused if the change introduces compiler errors unless allowIntroducedErrors=true; with previewOnly=false, a non-absolute project is REFUSED when the checkout has linked worktrees."
+    [Description("Surgically replace, add, or delete a single C# member (method/property/field/etc.) and return a unified diff — instead of rewriting the whole file. Defaults to preview mode: with previewOnly left unset (or true), no files are changed. Pass previewOnly=false explicitly to write the change to disk. Limitations: one target per call (replace's newSource may carry extra members, inserted after the target); refused if the change introduces compiler errors unless allowIntroducedErrors=true; with previewOnly=false, a non-absolute project is REFUSED when the checkout has linked worktrees."
         + RoselineToolDescriptions.ProjectAutoDiscoveryLimit
         + " Example: edit_member{symbol:'UserService.GetUser', operation:'replace', newSource:'public User GetUser(int id) => _db.Find(id);'} -> diff + verification.")]
     public static async Task<ToolResult<EditMemberResponse>> EditMember(
@@ -38,7 +38,7 @@ public static class EditMemberTool
         string symbol,
         [Description("Operation to perform: 'replace', 'add', or 'delete'")]
         string operation,
-        [Description("New C# member declaration source (required for 'replace' and 'add'; ignored for 'delete')")]
+        [Description("New C# member declaration(s) (required for 'replace' and 'add'; ignored for 'delete'). Several members are allowed: for 'replace' the first replaces the target and the rest are inserted right after it; 'add' appends them all.")]
         string? newSource = null,
         [Description("If true (the default), only preview the change and return a diff — no files are modified. Set explicitly to false to write the change to disk.")]
         bool previewOnly = true,

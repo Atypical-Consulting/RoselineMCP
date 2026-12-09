@@ -115,7 +115,8 @@ public class CodeEditService : ICodeEditService
             // caller's newSource or the formatter's own default (Environment.NewLine, or the
             // repository's .editorconfig) would say: otherwise every edit leaves the file mixed.
             var eol = LineEndingOf(originalText);
-            var source = newSource?.ReplaceLineEndings(eol);
+            // Ending it with a line break keeps a trailing // comment off the type's closing brace.
+            var source = newSource is null ? null : newSource.ReplaceLineEndings(eol).TrimEnd() + eol;
             var (newRoot, formatEditedNode) = op switch
             {
                 "add" => (AddMember(root, oldNode, resolved, symbol, source!), true),
@@ -207,16 +208,37 @@ public class CodeEditService : ICodeEditService
             throw new ArgumentException($"'{symbol}' is not a class, struct, interface, or record that can contain members.");
         }
 
-        // An elastic newline + the format annotation let the scoped formatter place the new member
-        // on its own line, correctly indented, without reformatting the rest of the file. It is
-        // prepended to newSource's own leading trivia, never substituted for it: that trivia holds
-        // the doc comment (#306), and the first line's indentation the formatter measures every
-        // continuation line against — dropped, a parameter list moved one level too deep (#307).
-        var parsed = ParseMember(newSource);
-        var member = parsed
-            .WithLeadingTrivia(parsed.GetLeadingTrivia().Insert(0, SyntaxFactory.ElasticCarriageReturnLineFeed))
+        var members = ParseMembers(newSource).Select(AsInsertedMember).ToArray();
+        return root.ReplaceNode(typeDeclaration, typeDeclaration.AddMembers(members));
+    }
+
+    /// <summary>
+    /// A member about to be inserted where nothing stood. An elastic newline + the format annotation
+    /// let the scoped formatter place it on its own line, correctly indented, without reformatting
+    /// the rest of the file. The newline is prepended to the member's own leading trivia, never
+    /// substituted for it: that trivia holds the doc comment (#306), and the first line's indentation
+    /// the formatter measures every continuation line against — dropped, a parameter list moved one
+    /// level too deep (#307). Only leading blank lines are dropped; the elastic newline replaces them.
+    /// </summary>
+    private static MemberDeclarationSyntax AsInsertedMember(MemberDeclarationSyntax member)
+    {
+        var leading = member.GetLeadingTrivia();
+        var start = 0;
+        for (var i = 0; i < leading.Count; i++)
+        {
+            if (leading[i].IsKind(SyntaxKind.EndOfLineTrivia))
+            {
+                start = i + 1;
+            }
+            else if (!leading[i].IsKind(SyntaxKind.WhitespaceTrivia))
+            {
+                break;
+            }
+        }
+
+        return member
+            .WithLeadingTrivia(SyntaxFactory.TriviaList(leading.Skip(start)).Insert(0, SyntaxFactory.ElasticCarriageReturnLineFeed))
             .WithAdditionalAnnotations(Formatter.Annotation);
-        return root.ReplaceNode(typeDeclaration, typeDeclaration.AddMembers(member));
     }
 
     private static SyntaxNode ReplaceMember(SyntaxNode root, SyntaxNode oldNode, ISymbol resolved, string symbol, string newSource)
@@ -234,24 +256,32 @@ public class CodeEditService : ICodeEditService
                 $"'{symbol}' is one of several variables declared together; replace is not supported for multi-variable field/event declarations.");
         }
 
-        var parsed = ParseMember(newSource);
+        var parsed = ParseMembers(newSource);
+        var first = parsed[0];
 
-        // A type replaced by a single member deletes the whole type body (#305). That is never an
-        // edit worth a compile-error waiver, so it is refused before verification, where
+        // A type replaced by a member deletes the whole type body (#305). That is never an edit
+        // worth a compile-error waiver, so it is refused before verification, where
         // allowIntroducedErrors cannot reach it.
-        if (resolved is INamedTypeSymbol && parsed is not (BaseTypeDeclarationSyntax or DelegateDeclarationSyntax))
+        if (resolved is INamedTypeSymbol && first is not (BaseTypeDeclarationSyntax or DelegateDeclarationSyntax))
         {
             throw new ArgumentException(
                 $"'{symbol}' resolved to the {SymbolResolver.KindOf(resolved)} '{resolved.ToDisplayString(SymbolResolver.FullNameFormat)}', "
-                + "but newSource is a single member, so 'replace' would delete the whole type. "
+                + "but newSource is a member, so 'replace' would delete the whole type. "
                 + "To replace a constructor, name it 'Type.Type' (with a parameter list for an overload); to add a member, use operation 'add'.");
         }
 
-        var member = parsed
-            .WithLeadingTrivia(PreferLeadingTrivia(parsed, memberNode))
-            .WithTrailingTrivia(memberNode.GetTrailingTrivia())
-            .WithAdditionalAnnotations(Formatter.Annotation);
-        return root.ReplaceNode(memberNode, member);
+        // The first member replaces the target; any further ones are inserted right after it (#309),
+        // so "change a method and extract its helper" is one compile-verified edit, not two calls
+        // with a broken file in between.
+        var replacement = new List<SyntaxNode>
+        {
+            first
+                .WithLeadingTrivia(PreferLeadingTrivia(first, memberNode))
+                .WithTrailingTrivia(memberNode.GetTrailingTrivia())
+                .WithAdditionalAnnotations(Formatter.Annotation)
+        };
+        replacement.AddRange(parsed.Skip(1).Select(m => AsInsertedMember(m).WithTrailingTrivia(memberNode.GetTrailingTrivia())));
+        return root.ReplaceNode(memberNode, replacement);
     }
 
     private static SyntaxNode DeleteMember(SyntaxNode root, SyntaxNode oldNode)
@@ -299,21 +329,29 @@ public class CodeEditService : ICodeEditService
         return parsedHasComment ? parsedLeading : existingMember.GetLeadingTrivia();
     }
 
-    private static MemberDeclarationSyntax ParseMember(string newSource)
+    /// <summary>
+    /// Parses <paramref name="newSource"/> as one or more member declarations (#309), as the body of
+    /// a throwaway type. The line break after its opening brace is that brace's trailing trivia, so
+    /// the first member's leading trivia — its first-line indentation included — is exactly
+    /// newSource's own; the one before the closing brace keeps a trailing <c>//</c> comment from
+    /// swallowing it.
+    /// </summary>
+    private static IReadOnlyList<MemberDeclarationSyntax> ParseMembers(string newSource)
     {
-        var member = SyntaxFactory.ParseMemberDeclaration(newSource);
-        if (member == null)
-        {
-            throw new ArgumentException("'newSource' could not be parsed as a C# member declaration.");
-        }
-
-        var error = member.GetDiagnostics().FirstOrDefault(d => d.Severity == DiagnosticSeverity.Error);
+        var unit = SyntaxFactory.ParseCompilationUnit("class __RoselineNewSource__ {\n" + newSource + "\n}");
+        var error = unit.GetDiagnostics().FirstOrDefault(d => d.Severity == DiagnosticSeverity.Error);
         if (error != null)
         {
             throw new ArgumentException($"'newSource' has a syntax error: {error.GetMessage()}");
         }
 
-        return member;
+        var members = unit.Members is [TypeDeclarationSyntax wrapper] ? wrapper.Members.ToList() : [];
+        if (members.Count == 0)
+        {
+            throw new ArgumentException("'newSource' could not be parsed as a C# member declaration.");
+        }
+
+        return members;
     }
 
     /// <inheritdoc/>

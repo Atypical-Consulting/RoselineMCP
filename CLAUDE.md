@@ -406,7 +406,7 @@ memory and refused when it introduces compiler errors (`applied: false`, nothing
 and the introduced errors returned). Pass `allowIntroducedErrors: true` to override, and `max`
 (default 20) to bound the reported diagnostics.
 
-- **11. EditMember** — `project`, `symbol`, `operation` (replace|add|delete), `newSource`, `previewOnly`, `allowIntroducedErrors`, `max`. Returns changed files + unified diff + `verification`. A constructor is `Type.Type` (or `Type..ctor`/`Type.#ctor`, with a parameter list for an overload) — resolved by `SymbolResolver` for every tool, never falling back to the type; replacing a type with a single member is refused regardless of `allowIntroducedErrors` (#305).
+- **11. EditMember** — `project`, `symbol`, `operation` (replace|add|delete), `newSource`, `previewOnly`, `allowIntroducedErrors`, `max`. Returns changed files + unified diff + `verification`. A constructor is `Type.Type` (or `Type..ctor`/`Type.#ctor`, with a parameter list for an overload) — resolved by `SymbolResolver` for every tool, never falling back to the type; replacing a type with a single member is refused regardless of `allowIntroducedErrors` (#305). `newSource` may hold several members: `replace` puts the first in the target's place and inserts the rest right after it, `add` appends them all (#309).
 - **12. RenameSymbol** — `project`, `symbol`, `newName`, `previewOnly`, `allowIntroducedErrors`, `max`. Roslyn solution-wide rename; returns changed files + unified diff + `verification`.
 
 > `MoveMember` (moving a member between types) is intentionally **not** implemented — it is a
