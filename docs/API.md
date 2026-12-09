@@ -1118,7 +1118,7 @@ subject to the [Write Confirmation](#write-confirmation) gate.
   project?: string;    // Optional — name, directory, .csproj, .sln, or .slnx; auto-discovered from cwd if omitted
   symbol: string;      // The member (replace/delete), or the container type (add)
   operation: string;   // "replace" | "add" | "delete"
-  newSource?: string;  // C# member declaration — required for "replace" and "add"
+  newSource?: string;  // C# member declaration(s) — required for "replace" and "add"; several allowed (see below)
   previewOnly?: boolean; // If true (default), only return a diff; pass false to write
   allowIntroducedErrors?: boolean; // If false (default), an edit that introduces compiler errors is refused
   max?: number;          // Max diagnostics per verification list (default 20); the rest are counted in `omitted`
@@ -1153,6 +1153,11 @@ the whole type (#305).
 The text `replace` and `add` insert takes the line ending the file already uses (its first line
 break), whatever `newSource`, `Environment.NewLine` or an `.editorconfig` `end_of_line` says, so an
 edit never leaves the file with mixed line endings (#308).
+
+`newSource` may hold several members (#309). For `replace` the first one takes the target's place
+and the rest are inserted right after it, so a method and the helper extracted from it land in one
+compile-verified edit; `add` appends them all. Code that does not parse as members is still
+refused with `ValidationError` (`'newSource' has a syntax error: …`).
 
 `add` writes `newSource` with its leading comments and doc comments, and keeps the indentation of
 its continuation lines (a multi-line parameter list) relative to its first line (#306, #307).

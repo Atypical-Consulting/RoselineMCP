@@ -153,7 +153,7 @@
       },
       "newSource": {
         "default": null,
-        "description": "New C# member declaration source (required for \u0027replace\u0027 and \u0027add\u0027; ignored for \u0027delete\u0027)",
+        "description": "New C# member declaration(s) (required for \u0027replace\u0027 and \u0027add\u0027; ignored for \u0027delete\u0027). Several members are allowed: for \u0027replace\u0027 the first replaces the target and the rest are inserted right after it; \u0027add\u0027 appends them all.",
         "type": [
           "string",
           "null"

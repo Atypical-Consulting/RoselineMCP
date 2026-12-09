@@ -314,6 +314,46 @@ public class CodeEditServiceTests
         result.Patch!.ReplaceLineEndings("\n").ShouldContain("+    private int Send(\n+        int method,\n+        string uri)\n+    {\n+        return method;\n+    }");
     }
 
+    private const string ClientClass =
+        "namespace Demo;\n\npublic class Client\n{\n    public int Post(int x)\n    {\n        return x;\n    }\n\n    public int Get() => 0;\n}\n";
+
+    [Fact]
+    public async Task EditMember_Replace_With_Several_Members_Replaces_The_Target_And_Inserts_The_Rest_After_It()
+    {
+        var service = CreateService("Demo", ("Client.cs", ClientClass));
+
+        var result = await service.EditMemberAsync(
+            "Demo", "Client.Post", "replace",
+            "    public int Post(int x)\n    {\n        return Delete(x) + 1;\n    }\n\n    /// <summary>Deletes.</summary>\n    public int Delete(int x) => -x;",
+            previewOnly: true, cancellationToken: CancellationToken.None);
+
+        (result.Verification!.Introduced ?? []).ShouldBeEmpty();
+        result.Patch!.ReplaceLineEndings("\n").ShouldContain(
+            "-        return x;\n+        return Delete(x) + 1;\n     }\n+\n+    /// <summary>Deletes.</summary>\n+    public int Delete(int x) => -x;\n \n     public int Get() => 0;");
+    }
+
+    [Fact]
+    public async Task EditMember_Add_Accepts_Several_Members()
+    {
+        var service = CreateService("Demo", ("Client.cs", ClientClass));
+
+        var result = await service.EditMemberAsync(
+            "Demo", "Client", "add", "public int A() => 1;\npublic int B() => 2; // last",
+            previewOnly: true, cancellationToken: CancellationToken.None);
+
+        result.Patch!.ReplaceLineEndings("\n").ShouldContain("+\n+    public int A() => 1;\n+\n+    public int B() => 2; // last\n }");
+    }
+
+    [Fact]
+    public async Task EditMember_NewSource_That_Is_Not_A_Member_Still_Reports_A_Syntax_Error()
+    {
+        var service = CreateService("Demo", ("Client.cs", ClientClass));
+
+        var ex = await Should.ThrowAsync<ArgumentException>(() => service.EditMemberAsync(
+            "Demo", "Client.Post", "replace", "public int Post(int x) { return x; } }", previewOnly: true, cancellationToken: CancellationToken.None));
+        ex.Message.ShouldContain("syntax error");
+    }
+
     [Fact]
     public async Task RenameSymbol_Preview_Produces_Diff_Without_Writing()
     {
