@@ -111,10 +111,15 @@ public class CodeEditService : ICodeEditService
             var root = await document.GetSyntaxRootAsync(cancellationToken)
                 ?? throw new InvalidOperationException($"Could not parse the source document for '{symbol}'.");
 
+            // The inserted text takes the line ending the file already uses (#308), whatever the
+            // caller's newSource or the formatter's own default (Environment.NewLine, or the
+            // repository's .editorconfig) would say: otherwise every edit leaves the file mixed.
+            var eol = LineEndingOf(originalText);
+            var source = newSource?.ReplaceLineEndings(eol);
             var (newRoot, formatEditedNode) = op switch
             {
-                "add" => (AddMember(root, oldNode, resolved, symbol, newSource!), true),
-                "replace" => (ReplaceMember(root, oldNode, resolved, symbol, newSource!), true),
+                "add" => (AddMember(root, oldNode, resolved, symbol, source!), true),
+                "replace" => (ReplaceMember(root, oldNode, resolved, symbol, source!), true),
                 _ => (DeleteMember(root, oldNode), false)
             };
 
@@ -122,7 +127,11 @@ public class CodeEditService : ICodeEditService
             // unrelated members keep their existing formatting and the diff stays proportional to the change.
             var editedDocument = document.WithSyntaxRoot(newRoot);
             var newDocument = formatEditedNode
-                ? await Formatter.FormatAsync(editedDocument, Formatter.Annotation, options: null, cancellationToken)
+                ? await Formatter.FormatAsync(
+                    editedDocument,
+                    Formatter.Annotation,
+                    editedDocument.Project.Solution.Options.WithChangedOption(FormattingOptions.NewLine, LanguageNames.CSharp, eol),
+                    cancellationToken)
                 : editedDocument;
             var newSourceText = await newDocument.GetTextAsync(cancellationToken);
             var newText = newSourceText.ToString();
@@ -256,6 +265,13 @@ public class CodeEditService : ICodeEditService
 
         return root.RemoveNode(oldNode, SyntaxRemoveOptions.KeepNoTrivia)
             ?? throw new InvalidOperationException("Deleting the member would leave an empty or invalid tree.");
+    }
+
+    /// <summary>The file's first line break, or <see cref="Environment.NewLine"/> for a one-line file.</summary>
+    private static string LineEndingOf(string text)
+    {
+        var index = text.IndexOf('\n');
+        return index < 0 ? Environment.NewLine : index > 0 && text[index - 1] == '\r' ? "\r\n" : "\n";
     }
 
     /// <summary>The member declaration to edit for a symbol — the node itself, or the enclosing field/event declaration for a variable declarator.</summary>
