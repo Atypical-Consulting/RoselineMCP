@@ -114,7 +114,7 @@ public class CodeEditService : ICodeEditService
             var (newRoot, formatEditedNode) = op switch
             {
                 "add" => (AddMember(root, oldNode, resolved, symbol, newSource!), true),
-                "replace" => (ReplaceMember(root, oldNode, symbol, newSource!), true),
+                "replace" => (ReplaceMember(root, oldNode, resolved, symbol, newSource!), true),
                 _ => (DeleteMember(root, oldNode), false)
             };
 
@@ -206,7 +206,7 @@ public class CodeEditService : ICodeEditService
         return root.ReplaceNode(typeDeclaration, typeDeclaration.AddMembers(member));
     }
 
-    private static SyntaxNode ReplaceMember(SyntaxNode root, SyntaxNode oldNode, string symbol, string newSource)
+    private static SyntaxNode ReplaceMember(SyntaxNode root, SyntaxNode oldNode, ISymbol resolved, string symbol, string newSource)
     {
         // For a field/event symbol, oldNode is the VariableDeclaratorSyntax; the replaceable unit is
         // the enclosing field/event declaration.
@@ -222,6 +222,18 @@ public class CodeEditService : ICodeEditService
         }
 
         var parsed = ParseMember(newSource);
+
+        // A type replaced by a single member deletes the whole type body (#305). That is never an
+        // edit worth a compile-error waiver, so it is refused before verification, where
+        // allowIntroducedErrors cannot reach it.
+        if (resolved is INamedTypeSymbol && parsed is not (BaseTypeDeclarationSyntax or DelegateDeclarationSyntax))
+        {
+            throw new ArgumentException(
+                $"'{symbol}' resolved to the {SymbolResolver.KindOf(resolved)} '{resolved.ToDisplayString(SymbolResolver.FullNameFormat)}', "
+                + "but newSource is a single member, so 'replace' would delete the whole type. "
+                + "To replace a constructor, name it 'Type.Type' (with a parameter list for an overload); to add a member, use operation 'add'.");
+        }
+
         var member = parsed
             .WithLeadingTrivia(PreferLeadingTrivia(parsed, memberNode))
             .WithTrailingTrivia(memberNode.GetTrailingTrivia())

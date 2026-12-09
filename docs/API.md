@@ -1125,6 +1125,14 @@ subject to the [Write Confirmation](#write-confirmation) gate.
 }
 ```
 
+A constructor is named `Type.Type` (or `Type..ctor` / `Type.#ctor`), like a method — with a
+parameter list such as `Type.Type(int)` when the type declares several, which are otherwise refused
+as ambiguous and listed. The spelling resolves to a constructor for every tool that takes a
+`symbol`, and never falls back to the type: a type with no constructor declared in source answers
+`NotFoundError`. A `replace` whose target resolves to a type while `newSource` is a single member
+is refused with `ValidationError` **even with `allowIntroducedErrors: true`** — it would delete
+the whole type (#305).
+
 #### Response
 
 ```typescript
