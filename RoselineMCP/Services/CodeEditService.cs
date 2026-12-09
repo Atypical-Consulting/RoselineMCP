@@ -207,10 +207,14 @@ public class CodeEditService : ICodeEditService
             throw new ArgumentException($"'{symbol}' is not a class, struct, interface, or record that can contain members.");
         }
 
-        // Elastic leading trivia + the format annotation let the scoped formatter place the new
-        // member on its own line, correctly indented, without reformatting the rest of the file.
-        var member = ParseMember(newSource)
-            .WithLeadingTrivia(SyntaxFactory.ElasticCarriageReturnLineFeed)
+        // An elastic newline + the format annotation let the scoped formatter place the new member
+        // on its own line, correctly indented, without reformatting the rest of the file. It is
+        // prepended to newSource's own leading trivia, never substituted for it: that trivia holds
+        // the doc comment (#306), and the first line's indentation the formatter measures every
+        // continuation line against — dropped, a parameter list moved one level too deep (#307).
+        var parsed = ParseMember(newSource);
+        var member = parsed
+            .WithLeadingTrivia(parsed.GetLeadingTrivia().Insert(0, SyntaxFactory.ElasticCarriageReturnLineFeed))
             .WithAdditionalAnnotations(Formatter.Annotation);
         return root.ReplaceNode(typeDeclaration, typeDeclaration.AddMembers(member));
     }
