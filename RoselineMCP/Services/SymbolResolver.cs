@@ -92,8 +92,11 @@ internal static class SymbolResolver
 
         if (matches.Count == 0)
         {
+            var constructorHint = ConstructorTypeName(query) is { } typeName
+                ? $" It names a constructor of '{typeName}', and no such type declares one in source (an implicit constructor cannot be edited or searched)."
+                : string.Empty;
             throw new KeyNotFoundException(
-                $"Symbol not found: '{query}'. Use search_symbols to discover exact names in this solution.");
+                $"Symbol not found: '{query}'.{constructorHint} Use search_symbols to discover exact names in this solution.");
         }
 
         if (matches.Count > 1)
@@ -151,6 +154,18 @@ internal static class SymbolResolver
             return byMetadata;
         }
 
+        // "Type.Type", "Type..ctor" and "Type.#ctor" name a constructor (#305). A constructor's Name is
+        // ".ctor", so the declaration search below only knows the *type* by that name; without this
+        // the type itself answered, and edit_member replaced a whole class with one constructor.
+        // Constructors render as "Ns.Type.Type", so the query is normalized to that spelling and the
+        // type's declared constructors join the candidates. ("Ns.Type" where namespace and type
+        // share a name is still the type: it is an exact match, and the fast path took it above.)
+        var constructorType = ConstructorTypeName(query);
+        if (constructorType != null)
+        {
+            query = NormalizeConstructorQuery(query, constructorType);
+        }
+
         // Strip any parameter list (e.g. "Calc.Add(int, int)" -> "Calc.Add") before extracting the
         // bare identifier that declaration search matches on.
         var nameForSearch = query;
@@ -185,6 +200,16 @@ internal static class SymbolResolver
             }
         }
 
+        if (constructorType != null)
+        {
+            candidates.AddRange(candidates
+                .OfType<INamedTypeSymbol>()
+                .Where(t => t.Name == constructorType)
+                .SelectMany(t => t.InstanceConstructors)
+                .Where(c => !c.IsImplicitlyDeclared && c.Locations.Any(l => l.IsInSource))
+                .ToList());
+        }
+
         if (candidates.Count == 0)
         {
             return candidates;
@@ -216,7 +241,50 @@ internal static class SymbolResolver
             }
         }
 
-        return candidates;
+        // A constructor query that matched no constructor answers nothing, never the type that the
+        // simple-name fallback would otherwise hand back (#305).
+        return constructorType != null ? new List<ISymbol>() : candidates;
+    }
+
+    /// <summary>
+    /// The type name when <paramref name="query"/> spells a constructor — <c>Type.Type</c>,
+    /// <c>Type..ctor</c> or <c>Type.#ctor</c>, optionally namespace-qualified and with a parameter
+    /// list — otherwise <see langword="null"/>. <c>Type.Type</c> cannot be a nested type: C# forbids
+    /// a member named like its enclosing type (CS0542).
+    /// </summary>
+    internal static string? ConstructorTypeName(string query)
+    {
+        var parenIndex = query.IndexOf('(');
+        var name = StripWhitespace(parenIndex >= 0 ? query[..parenIndex] : query);
+        foreach (var marker in (string[])["..ctor", ".#ctor"])
+        {
+            if (name.EndsWith(marker, StringComparison.Ordinal))
+            {
+                var typePart = name[..^marker.Length];
+                var typeName = typePart[(typePart.LastIndexOf('.') + 1)..];
+                return typeName.Length > 0 ? typeName : null;
+            }
+        }
+
+        var segments = name.Split('.');
+        return segments.Length >= 2 && segments[^1].Length > 0 && segments[^1] == segments[^2] ? segments[^1] : null;
+    }
+
+    /// <summary>Rewrites a <c>..ctor</c>/<c>.#ctor</c> spelling to <c>Type.Type</c>, the way Roslyn displays a constructor.</summary>
+    private static string NormalizeConstructorQuery(string query, string typeName)
+    {
+        var parenIndex = query.IndexOf('(');
+        var name = StripWhitespace(parenIndex >= 0 ? query[..parenIndex] : query);
+        var parameters = parenIndex >= 0 ? query[parenIndex..] : string.Empty;
+        foreach (var marker in (string[])["..ctor", ".#ctor"])
+        {
+            if (name.EndsWith(marker, StringComparison.Ordinal))
+            {
+                return name[..^marker.Length] + "." + typeName + parameters;
+            }
+        }
+
+        return query;
     }
 
     private static string StripWhitespace(string value) =>

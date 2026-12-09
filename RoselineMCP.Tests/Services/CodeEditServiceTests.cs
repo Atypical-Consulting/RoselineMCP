@@ -184,6 +184,78 @@ public class CodeEditServiceTests
             "Demo", "Add", "add", "public int X() => 1;", previewOnly: true, cancellationToken: CancellationToken.None));
     }
 
+    private const string WidgetWithOneConstructor =
+        "namespace Demo;\npublic class Widget\n{\n    private int _x;\n    public Widget() { _x = 1; }\n    public int Get() => _x;\n}";
+
+    [Theory]
+    [InlineData("Widget.Widget")]
+    [InlineData("Demo.Widget.Widget")]
+    [InlineData("Widget..ctor")]
+    [InlineData("Widget.#ctor")]
+    public async Task EditMember_Replace_Type_Dot_Type_Targets_The_Constructor(string symbol)
+    {
+        var service = CreateService("Demo", ("Widget.cs", WidgetWithOneConstructor));
+
+        var result = await service.EditMemberAsync(
+            "Demo", symbol, "replace", "public Widget() { _x = 2; }",
+            previewOnly: true, cancellationToken: CancellationToken.None);
+
+        result.Target.ShouldBe("Demo.Widget.Widget");
+        result.Patch.ShouldContain("-    public Widget() { _x = 1; }");
+        result.Patch.ShouldNotContain("-public class Widget");
+        (result.Verification!.Introduced ?? []).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task EditMember_Replace_Type_Dot_Type_With_Several_Constructors_Is_Ambiguous()
+    {
+        var service = CreateService("Demo", ("Widget.cs",
+            "namespace Demo;\npublic class Widget\n{\n    public Widget() { }\n    public Widget(int x) { }\n}"));
+
+        var ex = await Should.ThrowAsync<ArgumentException>(() => service.EditMemberAsync(
+            "Demo", "Widget.Widget", "replace", "public Widget() { }", previewOnly: true, cancellationToken: CancellationToken.None));
+        ex.Message.ShouldContain("Demo.Widget.Widget(int)");
+
+        var result = await service.EditMemberAsync(
+            "Demo", "Widget.Widget(int)", "replace", "public Widget(int x) { _ = x; }",
+            previewOnly: true, cancellationToken: CancellationToken.None);
+        result.Patch.ShouldContain("+    public Widget(int x) { _ = x; }");
+    }
+
+    [Fact]
+    public async Task EditMember_Type_Dot_Type_Without_A_Declared_Constructor_Is_Not_Found_Never_The_Type()
+    {
+        var service = CreateService("Demo", ("Widget.cs", "namespace Demo;\npublic class Widget { public int Get() => 1; }"));
+
+        var ex = await Should.ThrowAsync<KeyNotFoundException>(() => service.EditMemberAsync(
+            "Demo", "Widget.Widget", "replace", "public Widget() { }",
+            previewOnly: true, allowIntroducedErrors: true, cancellationToken: CancellationToken.None));
+        ex.Message.ShouldContain("constructor");
+    }
+
+    [Fact]
+    public async Task EditMember_Namespace_And_Type_Sharing_A_Name_Still_Resolve_To_The_Type()
+    {
+        var service = CreateService("Demo", ("Widget.cs", "namespace Widget;\npublic class Widget { public int Get() => 1; }"));
+
+        var result = await service.EditMemberAsync(
+            "Demo", "Widget.Widget", "replace", "public class Widget { public int Get() => 2; }",
+            previewOnly: true, cancellationToken: CancellationToken.None);
+
+        result.Target.ShouldBe("Widget.Widget");
+    }
+
+    [Fact]
+    public async Task EditMember_Replace_Of_A_Type_With_A_Member_Is_Refused_Even_With_AllowIntroducedErrors()
+    {
+        var service = CreateService("Demo", ("Widget.cs", WidgetWithOneConstructor));
+
+        var ex = await Should.ThrowAsync<ArgumentException>(() => service.EditMemberAsync(
+            "Demo", "Demo.Widget", "replace", "public Widget() { _x = 2; }",
+            previewOnly: false, allowIntroducedErrors: true, cancellationToken: CancellationToken.None));
+        ex.Message.ShouldContain("would delete the whole type");
+    }
+
     [Fact]
     public async Task RenameSymbol_Preview_Produces_Diff_Without_Writing()
     {
