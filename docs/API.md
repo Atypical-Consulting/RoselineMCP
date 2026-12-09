@@ -1154,6 +1154,9 @@ The text `replace` and `add` insert takes the line ending the file already uses 
 break), whatever `newSource`, `Environment.NewLine` or an `.editorconfig` `end_of_line` says, so an
 edit never leaves the file with mixed line endings (#308).
 
+`add` writes `newSource` with its leading comments and doc comments, and keeps the indentation of
+its continuation lines (a multi-line parameter list) relative to its first line (#306, #307).
+
 ### RenameSymbol
 
 Rename a symbol and update every reference across the solution using Roslyn's rename engine;

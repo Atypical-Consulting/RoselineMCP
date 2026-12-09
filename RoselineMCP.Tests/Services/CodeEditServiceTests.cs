@@ -284,6 +284,36 @@ public class CodeEditServiceTests
         }
     }
 
+    private const string OptionsClass =
+        "namespace Demo;\n\npublic class Options\n{\n    public int A { get; set; }\n}\n";
+
+    [Fact]
+    public async Task EditMember_Add_Keeps_The_Doc_Comment_That_Leads_NewSource()
+    {
+        var service = CreateService("Demo", ("Options.cs", OptionsClass));
+
+        var result = await service.EditMemberAsync(
+            "Demo", "Options", "add",
+            "    /// <summary>\n    /// Maps a unit.\n    /// </summary>\n    public int B { get; set; }",
+            previewOnly: true, cancellationToken: CancellationToken.None);
+
+        result.Patch.ShouldContain("+    /// <summary>\n+    /// Maps a unit.\n+    /// </summary>\n+    public int B { get; set; }");
+    }
+
+    [Theory]
+    [InlineData("    private int Send(\n        int method,\n        string uri)\n    {\n        return method;\n    }")]
+    [InlineData("private int Send(\n    int method,\n    string uri)\n{\n    return method;\n}")]
+    [InlineData("    /// <summary>Sends.</summary>\n    private int Send(\n        int method,\n        string uri)\n    {\n        return method;\n    }")]
+    public async Task EditMember_Add_Keeps_A_Multi_Line_Parameter_List_One_Level_In(string newSource)
+    {
+        var service = CreateService("Demo", ("Options.cs", OptionsClass));
+
+        var result = await service.EditMemberAsync(
+            "Demo", "Options", "add", newSource, previewOnly: true, cancellationToken: CancellationToken.None);
+
+        result.Patch.ShouldContain("+    private int Send(\n+        int method,\n+        string uri)\n+    {\n+        return method;\n+    }");
+    }
+
     [Fact]
     public async Task RenameSymbol_Preview_Produces_Diff_Without_Writing()
     {
