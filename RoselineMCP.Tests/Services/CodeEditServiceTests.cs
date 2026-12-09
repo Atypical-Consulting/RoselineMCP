@@ -297,7 +297,7 @@ public class CodeEditServiceTests
             "    /// <summary>\n    /// Maps a unit.\n    /// </summary>\n    public int B { get; set; }",
             previewOnly: true, cancellationToken: CancellationToken.None);
 
-        result.Patch.ShouldContain("+    /// <summary>\n+    /// Maps a unit.\n+    /// </summary>\n+    public int B { get; set; }");
+        result.Patch!.ReplaceLineEndings("\n").ShouldContain("+    /// <summary>\n+    /// Maps a unit.\n+    /// </summary>\n+    public int B { get; set; }");
     }
 
     [Theory]
@@ -311,7 +311,7 @@ public class CodeEditServiceTests
         var result = await service.EditMemberAsync(
             "Demo", "Options", "add", newSource, previewOnly: true, cancellationToken: CancellationToken.None);
 
-        result.Patch.ShouldContain("+    private int Send(\n+        int method,\n+        string uri)\n+    {\n+        return method;\n+    }");
+        result.Patch!.ReplaceLineEndings("\n").ShouldContain("+    private int Send(\n+        int method,\n+        string uri)\n+    {\n+        return method;\n+    }");
     }
 
     [Fact]
