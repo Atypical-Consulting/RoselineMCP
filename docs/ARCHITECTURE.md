@@ -437,7 +437,11 @@ See [`docs/API.md`](API.md#error-handling) for the full closed set of `type` val
    `AppContext.BaseDirectory` (falling back to the temp directory), never from the process cwd,
    so a `global.json` in the directory the client started the server from can't block
    registration. The newest instance found is registered. If no directory resolves, the
-   `CreateWorkspace` error names each directory tried with hostfxr's message.
+   `CreateWorkspace` error names each directory tried with hostfxr's message. That registration
+   does not reach the project load itself: `MSBuildWorkspace` loads through Roslyn's
+   out-of-process BuildHost, which resolves its SDK from the **project's own** directory. A
+   `global.json` there that pins an uninstalled SDK therefore still fails the load, as an
+   `AnalysisError` with hostfxr's message and a `hint` naming the two remedies (#322).
 3. **MSBuildWorkspace (AnalyzeSolution)**: intentionally **not** cached or reused — every
    `AnalyzeSolution` call creates and disposes its own `MSBuildWorkspace` (see "Workspace
    Isolation" below), trading some reload cost for isolation between calls.

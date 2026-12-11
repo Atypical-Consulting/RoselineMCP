@@ -177,24 +177,83 @@ public class ToolErrorContractTests
     public async Task BuildHost_Failure_Is_AnalysisError_With_Its_Message_Preserved()
     {
         const string hostfxrMessage = "An exception of type System.InvalidOperationException was thrown: A compatible .NET SDK was not found. global.json file: /repo/global.json";
-        var remoteType = typeof(Microsoft.CodeAnalysis.MSBuild.MSBuildWorkspace).Assembly
-            .GetType("Microsoft.CodeAnalysis.MSBuild.RemoteInvocationException", throwOnError: true)!;
-        var thrown = (Exception)Activator.CreateInstance(
-            remoteType,
-            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
-            binder: null,
-            args: [hostfxrMessage, null],
-            culture: null)!;
-        var analyzerService = A.Fake<ISolutionAnalyzerService>();
-        A.CallTo(() => analyzerService.AnalyzeSolutionAsync(
-                A<string>._, A<string?>._, A<string?>._, A<string?>._, A<string?>._, A<int>._, A<IProgress<ProgressNotificationValue>?>._, A<CancellationToken>._))
-            .Throws(thrown);
 
-        var result = await AnalyzeSolutionTool.AnalyzeSolution(analyzerService, "test.sln");
+        var result = await AnalyzeSolutionThrowing(BuildHostFailure(hostfxrMessage));
 
         AssertDocumentedType(result, "AnalysisError");
         result.Error.ShouldNotBeNull();
         result.Error.Message.ShouldContain("global.json");
+        result.Error.Hint.ShouldNotBeNull();
+    }
+
+    /// <summary>
+    /// The BuildHost resolves the SDK from the project's own directory, so a <c>global.json</c> there
+    /// that pins an uninstalled SDK fails the load even though RoselineMCP registered a newer one
+    /// (#322). hostfxr's text names the file but not what to do about it — the hint does.
+    /// </summary>
+    [Fact]
+    public async Task BuildHost_Sdk_Resolution_Failure_Carries_A_Global_Json_Hint()
+    {
+        const string hostfxrMessage = "An exception of type System.InvalidOperationException was thrown: Error while calling hostfxr function hostfxr_resolve_sdk2. Error code: -2147450725 Detailed error: A compatible .NET SDK was not found.\n\nRequested SDK version: 10.0.202\nglobal.json file: /repo/global.json\n";
+
+        var result = await AnalyzeSolutionThrowing(BuildHostFailure(hostfxrMessage));
+
+        AssertDocumentedType(result, "AnalysisError");
+        result.Error.ShouldNotBeNull();
+        result.Error.Hint.ShouldNotBeNull();
+        result.Error.Hint.ShouldContain("global.json");
+        result.Error.Hint.ShouldContain("rollForward");
+        // A newer pin than any installed SDK cannot be fixed by rolling forward.
+        result.Error.Hint.ShouldContain("lower");
+        System.Text.Json.JsonSerializer.Serialize(result.Error).ShouldContain("\"hint\"");
+    }
+
+    /// <summary>
+    /// hostfxr reports the same function failing when no SDK is found at all; without a
+    /// <c>global.json file:</c> line there is no pin to blame, so no global.json hint.
+    /// </summary>
+    [Fact]
+    public async Task Sdk_Resolution_Failure_Without_A_Global_Json_Gets_No_Hint()
+    {
+        const string hostfxrMessage = "An exception of type System.InvalidOperationException was thrown: Error while calling hostfxr function hostfxr_resolve_sdk2. Error code: -2147450725 Detailed error: A compatible .NET SDK was not found.";
+
+        var result = await AnalyzeSolutionThrowing(BuildHostFailure(hostfxrMessage));
+
+        AssertDocumentedType(result, "AnalysisError");
+        result.Error.ShouldNotBeNull();
+        result.Error.Hint.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Other_BuildHost_Failure_Gets_No_Sdk_Hint()
+    {
+        var result = await AnalyzeSolutionThrowing(BuildHostFailure("An exception of type System.IO.IOException was thrown: The pipe is broken."));
+
+        AssertDocumentedType(result, "AnalysisError");
+        result.Error.ShouldNotBeNull();
+        result.Error.Hint.ShouldBeNull();
+    }
+
+    /// <summary>Built from the real internal Roslyn type, so an upstream rename fails these tests.</summary>
+    private static Exception BuildHostFailure(string message)
+    {
+        var remoteType = typeof(Microsoft.CodeAnalysis.MSBuild.MSBuildWorkspace).Assembly
+            .GetType("Microsoft.CodeAnalysis.MSBuild.RemoteInvocationException", throwOnError: true)!;
+        return (Exception)Activator.CreateInstance(
+            remoteType,
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
+            binder: null,
+            args: [message, null],
+            culture: null)!;
+    }
+
+    private static Task<ToolResult<AnalyzeSolutionResponse>> AnalyzeSolutionThrowing(Exception thrown)
+    {
+        var analyzerService = A.Fake<ISolutionAnalyzerService>();
+        A.CallTo(() => analyzerService.AnalyzeSolutionAsync(
+                A<string>._, A<string?>._, A<string?>._, A<string?>._, A<string?>._, A<int>._, A<IProgress<ProgressNotificationValue>?>._, A<CancellationToken>._))
+            .Throws(thrown);
+        return AnalyzeSolutionTool.AnalyzeSolution(analyzerService, "test.sln");
     }
 
     [Fact]
