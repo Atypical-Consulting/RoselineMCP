@@ -433,7 +433,11 @@ See [`docs/API.md`](API.md#error-handling) for the full closed set of `type` val
    individual `CodeFixProvider` *instances* are still created fresh per call via
    `Activator.CreateInstance`.
 2. **MSBuild Location**: `MSBuildLocator` registration happens once per process
-   (`MSBuildService._msBuildRegistered`, guarded by a lock).
+   (`MSBuildService._msBuildRegistered`, guarded by a lock). SDK instances are queried from
+   `AppContext.BaseDirectory` (falling back to the temp directory), never from the process cwd,
+   so a `global.json` in the directory the client started the server from can't block
+   registration. The newest instance found is registered. If no directory resolves, the
+   `CreateWorkspace` error names each directory tried with hostfxr's message.
 3. **MSBuildWorkspace (AnalyzeSolution)**: intentionally **not** cached or reused — every
    `AnalyzeSolution` call creates and disposes its own `MSBuildWorkspace` (see "Workspace
    Isolation" below), trading some reload cost for isolation between calls.
