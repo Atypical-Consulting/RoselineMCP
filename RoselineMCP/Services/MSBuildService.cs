@@ -88,6 +88,34 @@ public class MSBuildService : IMSBuildService
         where T : class
         => instances.OrderByDescending(getVersion).FirstOrDefault();
 
+    /// <summary>
+    /// Returns the result of <paramref name="query"/> for the first directory it does not throw
+    /// for. The Locator resolves SDKs against a working directory and throws
+    /// <see cref="InvalidOperationException"/> when a <c>global.json</c> there cannot be satisfied;
+    /// each such failure is appended to <paramref name="failures"/> as <c>"&lt;dir&gt;: &lt;first
+    /// line of the message&gt;"</c>. Returns an empty list when every directory throws. Generic for
+    /// the same reason as <see cref="SelectPreferredInstance{T}"/>.
+    /// </summary>
+    internal static IReadOnlyList<T> QueryFirstResolvable<T>(
+        IReadOnlyList<string> directories,
+        Func<string, IReadOnlyList<T>> query,
+        List<string> failures)
+    {
+        foreach (var dir in directories)
+        {
+            try
+            {
+                return query(dir);
+            }
+            catch (InvalidOperationException ex)
+            {
+                failures.Add($"{dir}: {ex.Message.Split('\n')[0].Trim()}");
+            }
+        }
+
+        return [];
+    }
+
     /// <inheritdoc/>
     public bool WorkloadResolverDisabled => _workloadResolverDisabled;
 
