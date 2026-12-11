@@ -15,6 +15,9 @@ public class MSBuildService : IMSBuildService
     private static readonly Lock _msBuildLock = new();
     private volatile bool _workloadResolverDisabled;
 
+    // Replaced (never mutated) on each registration attempt, so CreateWorkspace reads a complete list.
+    private volatile IReadOnlyList<string> _registrationFailures = [];
+
     /// <summary>
     /// The global property that switches the SDK's workload imports off — the same switch as the
     /// <c>MSBuildEnableWorkloadResolver=false</c> environment variable <c>dotnet build</c> users
@@ -50,13 +53,21 @@ public class MSBuildService : IMSBuildService
                 return;
             }
 
+            var failures = new List<string>();
             try
             {
+                // Query from the app directory, never the process cwd: the Locator resolves SDKs
+                // against its working directory and throws when a global.json there pins an SDK
+                // that isn't installed — which would disable every tool for the session (#316).
+                var instances = QuerySdkInstances(SdkQueryDirectories, failures);
+                foreach (var failure in failures)
+                {
+                    _logger.LogWarning("Could not query .NET SDKs from {Failure}", failure);
+                }
+
                 // Register the newest SDK, not whatever the locator happens to enumerate first —
                 // older SDKs may not be able to load projects targeting newer frameworks.
-                var instance = SelectPreferredInstance(
-                    MSBuildLocator.QueryVisualStudioInstances().ToArray(),
-                    i => i.Version);
+                var instance = SelectPreferredInstance(instances, i => i.Version);
                 if (instance is not null)
                 {
                     MSBuildLocator.RegisterInstance(instance);
@@ -76,6 +87,10 @@ public class MSBuildService : IMSBuildService
             {
                 _logger.LogError(ex, "Failed to register MSBuild");
             }
+            finally
+            {
+                _registrationFailures = failures;
+            }
         }
     }
 
@@ -87,6 +102,72 @@ public class MSBuildService : IMSBuildService
     internal static T? SelectPreferredInstance<T>(IReadOnlyList<T> instances, Func<T, Version> getVersion)
         where T : class
         => instances.OrderByDescending(getVersion).FirstOrDefault();
+
+    /// <summary>
+    /// Returns the result of <paramref name="query"/> for the first directory it does not throw
+    /// for. The Locator resolves SDKs against a working directory and throws
+    /// <see cref="InvalidOperationException"/> when a <c>global.json</c> there cannot be satisfied;
+    /// each such failure is appended to <paramref name="failures"/> as <c>"&lt;dir&gt;: &lt;first
+    /// line of the message&gt;"</c>. Returns an empty list when every directory throws. Generic for
+    /// the same reason as <see cref="SelectPreferredInstance{T}"/>.
+    /// </summary>
+    internal static IReadOnlyList<T> QueryFirstResolvable<T>(
+        IReadOnlyList<string> directories,
+        Func<string, IReadOnlyList<T>> query,
+        List<string> failures)
+    {
+        foreach (var dir in directories)
+        {
+            try
+            {
+                return query(dir);
+            }
+            catch (InvalidOperationException ex)
+            {
+                failures.Add($"{dir}: {ex.Message.Split('\n')[0].Trim()}");
+            }
+        }
+
+        return [];
+    }
+
+    /// <summary>
+    /// The directories SDK instances are queried from, in order: the app directory, then the temp
+    /// directory — never the process cwd, whose <c>global.json</c> belongs to whoever launched us.
+    /// </summary>
+    internal static IReadOnlyList<string> SdkQueryDirectories => [AppContext.BaseDirectory, Path.GetTempPath()];
+
+    /// <summary>
+    /// Queries .NET SDK instances from the first of <paramref name="directories"/> whose
+    /// <c>global.json</c> resolves, recording each failure in <paramref name="failures"/>.
+    /// </summary>
+    internal static IReadOnlyList<VisualStudioInstance> QuerySdkInstances(
+        IReadOnlyList<string> directories,
+        List<string> failures)
+        => QueryFirstResolvable(
+            directories,
+            dir => MSBuildLocator.QueryVisualStudioInstances(new VisualStudioInstanceQueryOptions
+            {
+                DiscoveryTypes = DiscoveryType.DotNetSdk,
+                WorkingDirectory = dir,
+            }).ToArray(),
+            failures);
+
+    /// <summary>
+    /// Builds the <see cref="CreateWorkspace"/> error. When a directory's SDK resolution failed, the
+    /// SDK was found and <c>global.json</c> resolution is what broke, so each directory tried is
+    /// named with hostfxr's message instead of advising an install.
+    /// </summary>
+    internal static string RegistrationFailureMessage(IReadOnlyList<string> failures)
+    {
+        const string Header = "No .NET SDK could be registered for MSBuild.";
+        if (failures.Count == 0)
+        {
+            return $"{Header} No SDK instances were found — install the .NET SDK or check that 'dotnet' is on PATH. See earlier log entries for the underlying registration error.";
+        }
+
+        return string.Join(' ', [Header, .. failures.Select(f => $"Tried {f.TrimEnd('.')}.")]);
+    }
 
     /// <inheritdoc/>
     public bool WorkloadResolverDisabled => _workloadResolverDisabled;
@@ -109,8 +190,7 @@ public class MSBuildService : IMSBuildService
         // actionable message instead.
         if (!_msBuildRegistered)
         {
-            throw new InvalidOperationException(
-                "No MSBuild/.NET SDK instance could be registered — install the .NET SDK or check that 'dotnet' is on PATH. See earlier log entries for the underlying registration error.");
+            throw new InvalidOperationException(RegistrationFailureMessage(_registrationFailures));
         }
 
         // A broken workload install fails the workload SDK resolver for every project, which
