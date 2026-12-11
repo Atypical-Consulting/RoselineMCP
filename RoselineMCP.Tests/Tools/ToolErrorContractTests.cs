@@ -166,6 +166,37 @@ public class ToolErrorContractTests
         result.Error.Message.ShouldContain(deniedPath);
     }
 
+    /// <summary>
+    /// A failure inside Roslyn's out-of-process BuildHost reaches us as its internal
+    /// <c>RemoteInvocationException</c>, which derives from <see cref="Exception"/> alone. It used to
+    /// fall to the catch-all arm, so a <c>global.json</c> pinning an uninstalled SDK — which the
+    /// BuildHost resolves against the project's own directory — came back as an opaque
+    /// InternalError. Built from the real Roslyn type so a rename upstream fails here.
+    /// </summary>
+    [Fact]
+    public async Task BuildHost_Failure_Is_AnalysisError_With_Its_Message_Preserved()
+    {
+        const string hostfxrMessage = "An exception of type System.InvalidOperationException was thrown: A compatible .NET SDK was not found. global.json file: /repo/global.json";
+        var remoteType = typeof(Microsoft.CodeAnalysis.MSBuild.MSBuildWorkspace).Assembly
+            .GetType("Microsoft.CodeAnalysis.MSBuild.RemoteInvocationException", throwOnError: true)!;
+        var thrown = (Exception)Activator.CreateInstance(
+            remoteType,
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
+            binder: null,
+            args: [hostfxrMessage, null],
+            culture: null)!;
+        var analyzerService = A.Fake<ISolutionAnalyzerService>();
+        A.CallTo(() => analyzerService.AnalyzeSolutionAsync(
+                A<string>._, A<string?>._, A<string?>._, A<string?>._, A<string?>._, A<int>._, A<IProgress<ProgressNotificationValue>?>._, A<CancellationToken>._))
+            .Throws(thrown);
+
+        var result = await AnalyzeSolutionTool.AnalyzeSolution(analyzerService, "test.sln");
+
+        AssertDocumentedType(result, "AnalysisError");
+        result.Error.ShouldNotBeNull();
+        result.Error.Message.ShouldContain("global.json");
+    }
+
     [Fact]
     public async Task Missing_Diagnostic_Ids_Validation_Failure_Includes_Corrective_Hint()
     {

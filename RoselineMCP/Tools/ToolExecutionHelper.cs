@@ -831,8 +831,19 @@ internal static class ToolExecutionHelper
         ArgumentException or FormatException => ToolErrorTypes.Validation,
         FileNotFoundException or DirectoryNotFoundException or KeyNotFoundException => ToolErrorTypes.NotFound,
         InvalidOperationException or TimeoutException or IOException or UnauthorizedAccessException => ToolErrorTypes.Analysis,
+        _ when IsBuildHostFailure(ex) => ToolErrorTypes.Analysis,
         _ => ToolErrorTypes.Internal
     };
+
+    /// <summary>
+    /// Whether <paramref name="ex"/> is a failure Roslyn's out-of-process BuildHost sent back while
+    /// loading the workspace. Roslyn wraps it in its <em>internal</em> <c>RemoteInvocationException</c>,
+    /// so the match is by name. Its message is the BuildHost's own exception text, such as hostfxr
+    /// refusing a <c>global.json</c> that pins an uninstalled SDK, which the BuildHost resolves
+    /// against the project's directory, not ours.
+    /// </summary>
+    private static bool IsBuildHostFailure(Exception ex)
+        => ex.GetType().FullName == "Microsoft.CodeAnalysis.MSBuild.RemoteInvocationException";
 }
 
 /// <summary>
