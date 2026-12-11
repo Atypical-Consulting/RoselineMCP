@@ -183,6 +183,7 @@ public class ToolErrorContractTests
         AssertDocumentedType(result, "AnalysisError");
         result.Error.ShouldNotBeNull();
         result.Error.Message.ShouldContain("global.json");
+        result.Error.Hint.ShouldNotBeNull();
     }
 
     /// <summary>
@@ -193,7 +194,7 @@ public class ToolErrorContractTests
     [Fact]
     public async Task BuildHost_Sdk_Resolution_Failure_Carries_A_Global_Json_Hint()
     {
-        const string hostfxrMessage = "An exception of type System.InvalidOperationException was thrown: Error while calling hostfxr function hostfxr_resolve_sdk2. Error code: -2147450725 Detailed error: A compatible .NET SDK was not found.";
+        const string hostfxrMessage = "An exception of type System.InvalidOperationException was thrown: Error while calling hostfxr function hostfxr_resolve_sdk2. Error code: -2147450725 Detailed error: A compatible .NET SDK was not found.\n\nRequested SDK version: 10.0.202\nglobal.json file: /repo/global.json\n";
 
         var result = await AnalyzeSolutionThrowing(BuildHostFailure(hostfxrMessage));
 
@@ -202,6 +203,25 @@ public class ToolErrorContractTests
         result.Error.Hint.ShouldNotBeNull();
         result.Error.Hint.ShouldContain("global.json");
         result.Error.Hint.ShouldContain("rollForward");
+        // A newer pin than any installed SDK cannot be fixed by rolling forward.
+        result.Error.Hint.ShouldContain("lower");
+        System.Text.Json.JsonSerializer.Serialize(result.Error).ShouldContain("\"hint\"");
+    }
+
+    /// <summary>
+    /// hostfxr reports the same function failing when no SDK is found at all; without a
+    /// <c>global.json file:</c> line there is no pin to blame, so no global.json hint.
+    /// </summary>
+    [Fact]
+    public async Task Sdk_Resolution_Failure_Without_A_Global_Json_Gets_No_Hint()
+    {
+        const string hostfxrMessage = "An exception of type System.InvalidOperationException was thrown: Error while calling hostfxr function hostfxr_resolve_sdk2. Error code: -2147450725 Detailed error: A compatible .NET SDK was not found.";
+
+        var result = await AnalyzeSolutionThrowing(BuildHostFailure(hostfxrMessage));
+
+        AssertDocumentedType(result, "AnalysisError");
+        result.Error.ShouldNotBeNull();
+        result.Error.Hint.ShouldBeNull();
     }
 
     [Fact]

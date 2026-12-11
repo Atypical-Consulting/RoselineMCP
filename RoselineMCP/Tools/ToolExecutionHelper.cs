@@ -846,14 +846,16 @@ internal static class ToolExecutionHelper
         => ex.GetType().FullName == "Microsoft.CodeAnalysis.MSBuild.RemoteInvocationException";
 
     /// <summary>
-    /// The hint for a BuildHost that could not resolve a .NET SDK (#322), or <see langword="null"/>
-    /// for any other failure. The BuildHost resolves the SDK from the project's own directory, so a
-    /// <c>global.json</c> there that pins an uninstalled SDK fails the load even when RoselineMCP has
-    /// registered a newer one; hostfxr's message names the file but not the remedy.
+    /// The hint for a BuildHost that could not satisfy a project's <c>global.json</c> (#322), or
+    /// <see langword="null"/> for any other failure. The BuildHost resolves the SDK from the project's
+    /// own directory, so a <c>global.json</c> there that pins an uninstalled SDK fails the load even
+    /// when RoselineMCP has registered a newer one; hostfxr's message names the file but not the
+    /// remedy. Keyed on hostfxr's <c>global.json file:</c> line, which it writes only when a
+    /// <c>global.json</c> took part: the same hostfxr failure with no SDK at all has no pin to blame.
     /// </summary>
     private static string? SdkResolutionHint(Exception ex)
-        => IsBuildHostFailure(ex) && ex.Message.Contains("hostfxr_resolve_sdk2", StringComparison.Ordinal)
-            ? "The project's global.json pins a .NET SDK that is not installed. Roslyn's BuildHost resolves the SDK from the project's own directory, so the SDK RoselineMCP registered cannot be used. Install the requested SDK, or set rollForward to latestMajor in that global.json."
+        => IsBuildHostFailure(ex) && ex.Message.Contains("global.json file:", StringComparison.Ordinal)
+            ? "The project's global.json pins a .NET SDK that is not installed. Roslyn's BuildHost resolves the SDK from the project's own directory, so the SDK RoselineMCP registered cannot be used. Install the requested SDK, or change that global.json so an installed SDK satisfies it: set rollForward to latestMajor when an installed SDK is newer than the pin, otherwise lower or remove the pin."
             : null;
 }
 
