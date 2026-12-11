@@ -801,7 +801,7 @@ internal static class ToolExecutionHelper
             // path is not secret — the same absolute path rides every success response.
             ResolvedPath = ResolvedPathStamp.Read(ex),
             // A read that failed on a never-restored project says so (RestoreState.StampAsync).
-            Hint = ex.Data?[RestoreState.HintKey] as string
+            Hint = ex.Data?[RestoreState.HintKey] as string ?? SdkResolutionHint(ex)
         });
     }
 
@@ -844,6 +844,17 @@ internal static class ToolExecutionHelper
     /// </summary>
     private static bool IsBuildHostFailure(Exception ex)
         => ex.GetType().FullName == "Microsoft.CodeAnalysis.MSBuild.RemoteInvocationException";
+
+    /// <summary>
+    /// The hint for a BuildHost that could not resolve a .NET SDK (#322), or <see langword="null"/>
+    /// for any other failure. The BuildHost resolves the SDK from the project's own directory, so a
+    /// <c>global.json</c> there that pins an uninstalled SDK fails the load even when RoselineMCP has
+    /// registered a newer one; hostfxr's message names the file but not the remedy.
+    /// </summary>
+    private static string? SdkResolutionHint(Exception ex)
+        => IsBuildHostFailure(ex) && ex.Message.Contains("hostfxr_resolve_sdk2", StringComparison.Ordinal)
+            ? "The project's global.json pins a .NET SDK that is not installed. Roslyn's BuildHost resolves the SDK from the project's own directory, so the SDK RoselineMCP registered cannot be used. Install the requested SDK, or set rollForward to latestMajor in that global.json."
+            : null;
 }
 
 /// <summary>
