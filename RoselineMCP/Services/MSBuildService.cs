@@ -59,14 +59,7 @@ public class MSBuildService : IMSBuildService
                 // Query from the app directory, never the process cwd: the Locator resolves SDKs
                 // against its working directory and throws when a global.json there pins an SDK
                 // that isn't installed — which would disable every tool for the session (#316).
-                var instances = QueryFirstResolvable(
-                    [AppContext.BaseDirectory, Path.GetTempPath()],
-                    dir => MSBuildLocator.QueryVisualStudioInstances(new VisualStudioInstanceQueryOptions
-                    {
-                        DiscoveryTypes = DiscoveryType.DotNetSdk,
-                        WorkingDirectory = dir,
-                    }).ToArray(),
-                    failures);
+                var instances = QuerySdkInstances(SdkQueryDirectories, failures);
                 foreach (var failure in failures)
                 {
                     _logger.LogWarning("Could not query .NET SDKs from {Failure}", failure);
@@ -137,6 +130,28 @@ public class MSBuildService : IMSBuildService
 
         return [];
     }
+
+    /// <summary>
+    /// The directories SDK instances are queried from, in order: the app directory, then the temp
+    /// directory — never the process cwd, whose <c>global.json</c> belongs to whoever launched us.
+    /// </summary>
+    internal static IReadOnlyList<string> SdkQueryDirectories => [AppContext.BaseDirectory, Path.GetTempPath()];
+
+    /// <summary>
+    /// Queries .NET SDK instances from the first of <paramref name="directories"/> whose
+    /// <c>global.json</c> resolves, recording each failure in <paramref name="failures"/>.
+    /// </summary>
+    internal static IReadOnlyList<VisualStudioInstance> QuerySdkInstances(
+        IReadOnlyList<string> directories,
+        List<string> failures)
+        => QueryFirstResolvable(
+            directories,
+            dir => MSBuildLocator.QueryVisualStudioInstances(new VisualStudioInstanceQueryOptions
+            {
+                DiscoveryTypes = DiscoveryType.DotNetSdk,
+                WorkingDirectory = dir,
+            }).ToArray(),
+            failures);
 
     /// <summary>
     /// Builds the <see cref="CreateWorkspace"/> error. When a directory's SDK resolution failed, the

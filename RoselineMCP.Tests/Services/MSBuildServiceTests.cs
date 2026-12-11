@@ -195,6 +195,17 @@ public class MSBuildServiceTests
         }
 
         [Fact]
+        public void Should_Query_From_The_App_Directory_Then_Temp_Never_The_Cwd()
+        {
+            var directories = (IReadOnlyList<string>)typeof(MSBuildService)
+                .GetProperty("SdkQueryDirectories", BindingFlags.NonPublic | BindingFlags.Static)
+                .ShouldNotBeNull()
+                .GetValue(null)!;
+
+            directories.ShouldBe([AppContext.BaseDirectory, Path.GetTempPath()]);
+        }
+
+        [Fact]
         public void Should_Find_An_Sdk_Past_A_Directory_Whose_GlobalJson_Pins_An_Uninstalled_Sdk()
         {
             var tempDir = Path.Combine(Path.GetTempPath(), $"RoselineGlobalJson_{Guid.NewGuid():N}");
@@ -215,8 +226,12 @@ public class MSBuildServiceTests
                 // The mechanism behind #316: the Locator throws for this directory.
                 Should.Throw<InvalidOperationException>(() => RealQuery(tempDir));
 
+                // The production query (QuerySdkInstances), so dropping WorkingDirectory fails here.
                 var failures = new List<string>();
-                var result = Query([tempDir, Path.GetTempPath()], RealQuery, failures);
+                var result = (IReadOnlyList<VisualStudioInstance>)typeof(MSBuildService)
+                    .GetMethod("QuerySdkInstances", BindingFlags.NonPublic | BindingFlags.Static)
+                    .ShouldNotBeNull()
+                    .Invoke(null, [(IReadOnlyList<string>)[tempDir, Path.GetTempPath()], failures])!;
 
                 result.ShouldNotBeEmpty();
                 failures.Count.ShouldBe(1);
