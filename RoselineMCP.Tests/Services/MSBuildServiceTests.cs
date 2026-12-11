@@ -229,6 +229,37 @@ public class MSBuildServiceTests
         }
     }
 
+    public class RegistrationFailureMessageTests
+    {
+        private static string Message(params string[] failures)
+            => (string)typeof(MSBuildService)
+                .GetMethod("RegistrationFailureMessage", BindingFlags.NonPublic | BindingFlags.Static)
+                .ShouldNotBeNull()
+                .Invoke(null, [(IReadOnlyList<string>)failures])!;
+
+        [Fact]
+        public void Should_Name_Each_Directory_Tried_And_Drop_The_Install_Advice()
+        {
+            var message = Message(
+                "/a: A compatible .NET SDK was not found.",
+                "/tmp/: A compatible .NET SDK was not found.");
+
+            message.ShouldStartWith("No .NET SDK could be registered for MSBuild.");
+            message.ShouldContain("Tried /a: A compatible .NET SDK was not found.");
+            message.ShouldContain("Tried /tmp/:");
+            message.ShouldNotContain("install the .NET SDK");
+        }
+
+        [Fact]
+        public void Should_Keep_The_Install_Advice_When_No_Directory_Failed()
+        {
+            var message = Message();
+
+            message.ShouldContain("install the .NET SDK");
+            message.ShouldContain("'dotnet' is on PATH");
+        }
+    }
+
     public class ThreadSafetyTests : MSBuildServiceTests
     {
         [Fact]

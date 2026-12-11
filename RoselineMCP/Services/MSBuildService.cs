@@ -15,6 +15,9 @@ public class MSBuildService : IMSBuildService
     private static readonly Lock _msBuildLock = new();
     private volatile bool _workloadResolverDisabled;
 
+    // Replaced (never mutated) on each registration attempt, so CreateWorkspace reads a complete list.
+    private volatile IReadOnlyList<string> _registrationFailures = [];
+
     /// <summary>
     /// The global property that switches the SDK's workload imports off — the same switch as the
     /// <c>MSBuildEnableWorkloadResolver=false</c> environment variable <c>dotnet build</c> users
@@ -50,13 +53,28 @@ public class MSBuildService : IMSBuildService
                 return;
             }
 
+            var failures = new List<string>();
             try
             {
+                // Query from the app directory, never the process cwd: the Locator resolves SDKs
+                // against its working directory and throws when a global.json there pins an SDK
+                // that isn't installed — which would disable every tool for the session (#316).
+                var instances = QueryFirstResolvable(
+                    [AppContext.BaseDirectory, Path.GetTempPath()],
+                    dir => MSBuildLocator.QueryVisualStudioInstances(new VisualStudioInstanceQueryOptions
+                    {
+                        DiscoveryTypes = DiscoveryType.DotNetSdk,
+                        WorkingDirectory = dir,
+                    }).ToArray(),
+                    failures);
+                foreach (var failure in failures)
+                {
+                    _logger.LogWarning("Could not query .NET SDKs from {Failure}", failure);
+                }
+
                 // Register the newest SDK, not whatever the locator happens to enumerate first —
                 // older SDKs may not be able to load projects targeting newer frameworks.
-                var instance = SelectPreferredInstance(
-                    MSBuildLocator.QueryVisualStudioInstances().ToArray(),
-                    i => i.Version);
+                var instance = SelectPreferredInstance(instances, i => i.Version);
                 if (instance is not null)
                 {
                     MSBuildLocator.RegisterInstance(instance);
@@ -75,6 +93,10 @@ public class MSBuildService : IMSBuildService
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Failed to register MSBuild");
+            }
+            finally
+            {
+                _registrationFailures = failures;
             }
         }
     }
@@ -116,6 +138,22 @@ public class MSBuildService : IMSBuildService
         return [];
     }
 
+    /// <summary>
+    /// Builds the <see cref="CreateWorkspace"/> error. When a directory's SDK resolution failed, the
+    /// SDK was found and <c>global.json</c> resolution is what broke, so each directory tried is
+    /// named with hostfxr's message instead of advising an install.
+    /// </summary>
+    internal static string RegistrationFailureMessage(IReadOnlyList<string> failures)
+    {
+        const string Header = "No .NET SDK could be registered for MSBuild.";
+        if (failures.Count == 0)
+        {
+            return $"{Header} No SDK instances were found — install the .NET SDK or check that 'dotnet' is on PATH. See earlier log entries for the underlying registration error.";
+        }
+
+        return string.Join(' ', [Header, .. failures.Select(f => $"Tried {f.TrimEnd('.')}.")]);
+    }
+
     /// <inheritdoc/>
     public bool WorkloadResolverDisabled => _workloadResolverDisabled;
 
@@ -137,8 +175,7 @@ public class MSBuildService : IMSBuildService
         // actionable message instead.
         if (!_msBuildRegistered)
         {
-            throw new InvalidOperationException(
-                "No MSBuild/.NET SDK instance could be registered — install the .NET SDK or check that 'dotnet' is on PATH. See earlier log entries for the underlying registration error.");
+            throw new InvalidOperationException(RegistrationFailureMessage(_registrationFailures));
         }
 
         // A broken workload install fails the workload SDK resolver for every project, which
