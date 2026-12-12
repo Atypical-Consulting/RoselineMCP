@@ -29,7 +29,7 @@
          Base64Url out-of-bounds-read DoS; fixed in 9.0.14 / 10.0.4). Pin a patched version
          directly (aligned with this project's TFM) to override the transitive one.
          Remove once Microsoft.ML.Tokenizers references a fixed build. -->
-    <PackageReference Include="Microsoft.Bcl.Memory" Version="11.0.0" />
+    <PackageReference Include="Microsoft.Bcl.Memory" Version="11.0.1" />
   </ItemGroup>
 
 </Project>
