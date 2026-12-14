@@ -57,6 +57,14 @@ public class ReferenceLocation
     [JsonPropertyName("line")]
     public int Line { get; set; }
 
+    /// <summary>
+    /// <c>Type.Member</c> enclosing the reference (<c>.ctor</c> for a constructor) — the caller, for
+    /// an invocation. Omitted when the reference is not inside a member (base list, type-level attribute).
+    /// </summary>
+    [JsonPropertyName("member")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Member { get; set; }
+
     /// <summary>The trimmed source line containing the reference, for at-a-glance context.</summary>
     [JsonPropertyName("snippet")]
     public string Snippet { get; set; } = string.Empty;

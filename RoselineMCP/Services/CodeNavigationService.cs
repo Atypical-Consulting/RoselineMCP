@@ -561,8 +561,36 @@ public class CodeNavigationService : ICodeNavigationService
         {
             File = span.Path,
             Line = span.StartLinePosition.Line + 1,
+            Member = EnclosingMemberOf(location),
             Snippet = snippet
         };
+    }
+
+    /// <summary>
+    /// <c>Type.Member</c> of the declaration a location sits in — what "who uses this" actually asks
+    /// for. Syntax only (no semantic model): the nearest member declaration and its nearest type.
+    /// Null at type or namespace level (a base list, an attribute on a type, a using directive).
+    /// </summary>
+    private static string? EnclosingMemberOf(Location location)
+    {
+        var node = location.SourceTree?.GetRoot().FindNode(location.SourceSpan);
+        var member = node?.AncestorsAndSelf().FirstOrDefault(n =>
+            n is BaseMethodDeclarationSyntax or BasePropertyDeclarationSyntax or BaseFieldDeclarationSyntax);
+        var name = member switch
+        {
+            MethodDeclarationSyntax m => m.Identifier.ValueText,
+            ConstructorDeclarationSyntax => ".ctor",
+            PropertyDeclarationSyntax p => p.Identifier.ValueText,
+            EventDeclarationSyntax e => e.Identifier.ValueText,
+            BaseFieldDeclarationSyntax f => f.Declaration.Variables.FirstOrDefault()?.Identifier.ValueText,
+            IndexerDeclarationSyntax => "this[]",
+            OperatorDeclarationSyntax o => "operator " + o.OperatorToken.ValueText,
+            _ => null // conversion operators, destructors, type-level sites: no useful short name
+        };
+        if (name is null) return null;
+
+        var type = member!.Ancestors().OfType<BaseTypeDeclarationSyntax>().FirstOrDefault()?.Identifier.ValueText;
+        return type is null ? name : $"{type}.{name}";
     }
 
     /// <inheritdoc/>

@@ -26,7 +26,7 @@ internal static class RoselineToolGuidance
         - Locate a type/method/property, or see a file's shape → `search_symbols` (instead of opening the file).
         - Understand one symbol — signature, docs, base types/interfaces, definition → `get_symbol_info`
           (use `includeSource: true` to read its body instead of Read).
-        - Find where a symbol is used → `find_references`. Who implements/overrides it → `find_implementations`.
+        - Find where a symbol is used, and by which method → `find_references` (each row names its enclosing member). Who implements/overrides it → `find_implementations`.
           Who calls a method (and what it calls) → `get_call_graph`. A type's base/derived tree → `get_type_hierarchy`.
         - Have a file:line (from a diagnostic, stack trace, grep, or find_references) and need the symbol
           there → `get_symbol_at_position` (instead of opening the file to guess a name).
