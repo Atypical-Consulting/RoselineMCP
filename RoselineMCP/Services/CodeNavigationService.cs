@@ -510,7 +510,10 @@ public class CodeNavigationService : ICodeNavigationService
                     .Select(l => l.Location));
             }
 
+            // A multi-targeted project is one Roslyn project per target framework, so the same use
+            // site comes back once per project that holds the file: report it once.
             var ordered = locations
+                .DistinctBy(l => (l.GetLineSpan().Path, l.SourceSpan))
                 .Select(ToReferenceLocation)
                 .OrderBy(r => r.File, StringComparer.Ordinal)
                 .ThenBy(r => r.Line)
@@ -703,14 +706,18 @@ public class CodeNavigationService : ICodeNavigationService
         var nodes = new List<CallGraphNode>();
         var callers = await SymbolFinder.FindCallersAsync(method, solution, cancellationToken);
 
+        // Same caller, seen once per target framework of a multi-targeted project: keep one.
+        var seen = new HashSet<(string, string?, int?)>();
+
         foreach (var caller in callers)
         {
             if (budget.Remaining <= 0) break;
-            budget.Remaining--;
 
             var callingSymbol = caller.CallingSymbol;
             var node = ToNode(callingSymbol);
             var key = node.FullName;
+            if (!seen.Add((key, node.File, node.Line))) continue;
+            budget.Remaining--;
 
             if (path.Contains(key))
             {
