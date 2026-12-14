@@ -61,17 +61,40 @@ internal static class RestoreState
     internal static async Task<List<string>?> DescribeAsync(Solution solution, CancellationToken cancellationToken)
     {
         var names = new SortedSet<string>(StringComparer.Ordinal);
+        var noCoreLibrary = new SortedSet<string>(StringComparer.Ordinal);
         try
         {
             foreach (var project in solution.Projects)
             {
-                if (!project.SupportsCompilation || !IsUnrestored(project))
+                if (!project.SupportsCompilation)
+                {
+                    continue;
+                }
+
+                // ponytail: only compilations this call already built are checked for the BCL, so a project the answer never touched goes unnamed; asking every project would compile the whole solution on each read.
+                if (project.TryGetCompilation(out var built) && MissesCoreLibrary(built))
+                {
+                    noCoreLibrary.Add(project.Name);
+                    continue;
+                }
+
+                if (!IsUnrestored(project))
                 {
                     continue;
                 }
 
                 var compilation = await project.GetCompilationAsync(cancellationToken).ConfigureAwait(false);
-                if (compilation is not null && DeclarationsMissTypes(compilation, cancellationToken))
+                if (compilation is null)
+                {
+                    continue;
+                }
+
+                // A missing BCL is not fixed by a restore: name it as what it is, never as both.
+                if (MissesCoreLibrary(compilation))
+                {
+                    noCoreLibrary.Add(project.Name);
+                }
+                else if (DeclarationsMissTypes(compilation, cancellationToken))
                 {
                     names.Add(project.Name);
                 }
@@ -82,16 +105,40 @@ internal static class RestoreState
             return null;
         }
 
-        return names.Count == 0
-            ? null
-            :
-            [
+        var notes = new List<string>();
+        if (noCoreLibrary.Count > 0)
+        {
+            notes.Add(CoreLibraryNote(noCoreLibrary));
+        }
+
+        if (names.Count > 0)
+        {
+            notes.Add(
                 "Not restored (no project.assets.json, and declarations already miss types): "
                 + string.Join(", ", names)
                 + ". Run `dotnet restore`. Until then package types are unresolved, so signatures in those"
-                + " projects can be wrong (`= null` for `= default`) and references into those types are missing."
-            ];
+                + " projects can be wrong (`= null` for `= default`) and references into those types are missing.");
+        }
+
+        return notes.Count == 0 ? null : notes;
     }
+
+    /// <summary>
+    /// Whether <paramref name="compilation"/> cannot resolve <c>System.Object</c> — no base class
+    /// library at all (#325). The usual case is a non-SDK-style .NET Framework project on a machine
+    /// without its reference assemblies: every overload, callee and signature is then unreliable.
+    /// Roslyn caches special types per compilation, so this costs one lookup.
+    /// </summary>
+    internal static bool MissesCoreLibrary(Compilation compilation) =>
+        compilation.GetSpecialType(SpecialType.System_Object).TypeKind == TypeKind.Error;
+
+    /// <summary>The note naming projects whose base class library does not resolve, with the remedy that works.</summary>
+    internal static string CoreLibraryNote(IEnumerable<string> projectNames) =>
+        "Base class library not resolved: "
+        + string.Join(", ", projectNames)
+        + ". These projects compile against no framework, so overloads, callees and signatures are unreliable."
+        + " For a non-SDK-style .NET Framework project, convert it to SDK-style keeping its target framework"
+        + " (e.g. net45) and add a PackageReference to Microsoft.NETFramework.ReferenceAssemblies.";
 
     private static readonly ConditionalWeakTable<Compilation, StrongBox<bool>> MissesTypes = new();
 
@@ -112,9 +159,9 @@ internal static class RestoreState
 
         try
         {
-            if (await DescribeAsync(solution, cancellationToken).ConfigureAwait(false) is [var note])
+            if (await DescribeAsync(solution, cancellationToken).ConfigureAwait(false) is { } notes)
             {
-                data[HintKey] = note;
+                data[HintKey] = string.Join(" ", notes);
             }
         }
         catch (OperationCanceledException)
