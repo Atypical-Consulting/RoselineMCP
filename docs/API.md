@@ -167,6 +167,16 @@ directives), once per compilation: a project that uses package types only inside
 no note. Without the note an unrestored project answers quietly wrong: an unresolved
 `CancellationToken` prints its `= default` as `= null`, and references into package types are missing.
 
+A project whose **base class library does not resolve** — its compilation cannot find
+`System.Object` — gets its own note, starting `Base class library not resolved:` (#325). The usual
+case is a non-SDK-style .NET Framework project on a machine without its reference assemblies: every
+overload, callee and signature is then unreliable, and a restore does not help. The note names the
+projects and the remedy — convert to SDK-style keeping the target framework (e.g. `net45`) and add a
+`PackageReference` to `Microsoft.NETFramework.ReferenceAssemblies` — and such a project is never
+also named as unrestored. The four tools above carry it in `notes` for every project in scope; the
+project stays **in** the verdict, so its errors still count. The navigation tools carry it for every
+project whose compilation the call built.
+
 #### Truncation
 
 All four tools accept `max` (default **20**) and report `omitted`. A rename that breaks a public

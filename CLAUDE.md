@@ -172,7 +172,11 @@ The application uses a dependency injection-based service architecture with clea
   live in `RestoreState`. The navigation tools use it too, across the loaded solution, judged on
   declaration diagnostics only and cached per compilation: their responses carry `notes`, and a
   failure carries the same text as `error.hint`, because there unresolved types silently degrade
-  signatures (`= default` printed as `= null`) and references
+  signatures (`= default` printed as `= null`) and references. A project whose compilation cannot
+  resolve `System.Object` (`RestoreState.MissesCoreLibrary` — a non-SDK .NET Framework project with
+  no reference assemblies) gets its own `Base class library not resolved:` note instead, naming the
+  SDK-style + `Microsoft.NETFramework.ReferenceAssemblies` remedy; it stays in the verdict, and the
+  navigation tools check it only on compilations the call already built (#325)
 - **Client disconnect frees the confirmation wait** (#261): the SDK cancels nothing in flight on
   stdin EOF, so `Program.cs` uses `WithStreamServerTransport` over a stdin wrapped by
   `ClientDisconnect`, whose token `ConfirmDestructiveWriteAsync` links into its wait. It surfaces as
@@ -328,7 +332,7 @@ Generates unified diff patches between text versions.
 ### Code Navigation Tools (read-only, token-efficient)
 These return precise structure instead of whole files (backed by `ICodeNavigationService` /
 `CodeNavigationService`, which loads via `IProjectLoader`). Each response carries `notes?` (a failure, `error.hint`)
-when a project of the loaded solution was never restored — see *Compile-verified writes*. All take an **optional** `project`
+when a project of the loaded solution was never restored or misses its base class library — see *Compile-verified writes*. All take an **optional** `project`
 (name, directory, `.csproj` path, `.sln`, or `.slnx` path); when omitted, RoselineMCP auto-discovers the
 solution/project from its working directory, nearest level first — the cwd itself wins when it has
 exactly one candidate, then each parent directory (up to 3) in order, then immediate
