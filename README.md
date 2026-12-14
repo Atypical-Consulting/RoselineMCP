@@ -666,6 +666,16 @@ the outcome of any specific call. See [Tool Compatibility Policy](#tool-compatib
 below for the stability guarantees around tool names and parameters that these annotations sit on
 top of.
 
+### Always-loaded entry points
+
+Claude Code defers MCP tools behind a `ToolSearch` round trip by default. `search_symbols`,
+`get_symbol_info`, `find_references` and `get_call_graph` opt out of it by carrying
+`_meta: { "anthropic/alwaysLoad": true }` in `tools/list`, so they are callable from the first turn
+with no client configuration. Measured on this repository (Sonnet, MCP merely available, same
+read-only task): a navigation tool was the first call in 4 sessions of 8 when deferred, 15 of 15
+when loaded. Only those four are marked, because an always-loaded schema is paid in every session.
+Other clients ignore the key; set `"alwaysLoad": false` on the server entry to defer them again.
+
 ## Tool Compatibility Policy
 
 - **Tool names and required parameters are stable within a major version.** An MCP client

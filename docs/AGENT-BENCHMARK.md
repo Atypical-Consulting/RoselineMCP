@@ -151,6 +151,23 @@ fixed tool-schema/instruction overhead plus a little extra exploration remain, s
 realistic figure today. The tools are a large-codebase win; the steering is what makes the model
 take it.
 
+### A fourth lever — skip the tool-search round trip (n = 5 per arm)
+
+Claude Code defers MCP tools: the model sees their names, and pays a `ToolSearch` turn before the
+first call. Re-measured on Sonnet 5.5, same repo, a read-only "which methods call
+`IProjectLoader.LoadAsync`" task, the MCP merely available, counting sessions whose **first** tool
+call was a RoselineMCP tool:
+
+| Tools | First call is RoselineMCP |
+|---|---|
+| Deferred (default) | 4 of 8 |
+| `"alwaysLoad": true` in the client's server entry | 10 of 10 |
+| `_meta["anthropic/alwaysLoad"]` set by the server on four tools, no client config | 5 of 5 |
+
+The server now sets it on the four navigation entry points. This measures *adoption only*: on this
+grep-friendly task every arm gave the same correct answer and plain `grep` stayed cheaper (about
+70k input tokens against about 110k), so being called is necessary, not sufficient.
+
 ## Does the compile gate change *quality*? (pre-registered; run once, inconclusive)
 
 Everything above measures cost. The line that matters most in it is this one: **quality was

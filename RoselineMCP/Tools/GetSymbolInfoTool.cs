@@ -18,6 +18,7 @@ public static class GetSymbolInfoTool
     /// Returns declaration details (kind, accessibility, modifiers, signature, base types,
     /// interfaces, docs, definition location and optional source) for a symbol.
     /// </summary>
+    [McpMeta(RoselineToolGuidance.AlwaysLoadMetaKey, true)]
     [McpServerTool(Title = "Get Symbol Info", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false, UseStructuredContent = true)]
     [Description("Look up one C# symbol's kind, modifiers, signature, base types/interfaces, XML docs, and definition location — the token-cheap 'go to definition'. Prefer this over reading the whole file; pass includeSource:true to get the member's exact body instead of Read. Read-only: never modifies any files on disk. Limitations: a simple name can match several symbols — pass a fully-qualified name to disambiguate."
         + RoselineToolDescriptions.ProjectAutoDiscoveryLimit

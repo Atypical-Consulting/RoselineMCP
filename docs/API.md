@@ -1242,6 +1242,16 @@ These hints are per-tool metadata, not a guarantee about any individual call's o
 README's [Tool Compatibility Policy](../README.md#tool-compatibility-policy) for the stability
 guarantees around tool names, parameters, and response shapes that sit underneath them.
 
+### Always-loaded entry points
+
+Claude Code defers MCP tools behind a `ToolSearch` round trip by default. `search_symbols`,
+`get_symbol_info`, `find_references` and `get_call_graph` opt out of it by carrying
+`_meta: { "anthropic/alwaysLoad": true }` in `tools/list`, so they are callable from the first turn
+with no client configuration. Measured on this repository (Sonnet, MCP merely available, same
+read-only task): a navigation tool was the first call in 4 sessions of 8 when deferred, 15 of 15
+when loaded. Only those four are marked, because an always-loaded schema is paid in every session.
+Other clients ignore the key; set `"alwaysLoad": false` on the server entry to defer them again.
+
 ## Compile Guard
 
 The compile guard is **not an MCP tool** — it is a second entry point onto the same verification

@@ -17,6 +17,7 @@ public static class FindReferencesTool
     /// <summary>
     /// Finds all references to a symbol across the solution.
     /// </summary>
+    [McpMeta(RoselineToolGuidance.AlwaysLoadMetaKey, true)]
     [McpServerTool(Title = "Find References", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false, UseStructuredContent = true)]
     [Description("List every use site of a C# symbol across the whole solution (file/line + a one-line snippet each) — instead of grepping and opening every referencing file. Prefer this over Grep/Read to answer 'where is this used'. Read-only: never modifies any files on disk. Limitations: capped by max (default 100); finds source references only, not reflection or string-based use."
         + RoselineToolDescriptions.ProjectAutoDiscoveryLimit
