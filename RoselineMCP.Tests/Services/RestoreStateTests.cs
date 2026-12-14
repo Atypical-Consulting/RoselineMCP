@@ -56,4 +56,18 @@ public sealed class RestoreStateTests
 
         response.Notes.ShouldBeNull();
     }
+
+    [Fact]
+    public async Task Verification_Names_A_Project_Whose_Base_Class_Library_Does_Not_Resolve()
+    {
+        var (workspace, anchor) = SolutionWithALegacyProject();
+        using var _ = workspace;
+
+        var verdict = await TestVerification.New().VerifyAsync(
+            null, anchor.Solution, null, cancellationToken: TestContext.Current.CancellationToken);
+
+        verdict.Notes.ShouldNotBeNull();
+        verdict.Notes.ShouldContain(note => note.StartsWith("Base class library not resolved: Legacy."));
+        verdict.Scope.ShouldBe(["Legacy", "Modern"]);
+    }
 }

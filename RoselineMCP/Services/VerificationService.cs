@@ -127,6 +127,24 @@ public class VerificationService : IVerificationService, IDisposable
                 + " Its compiler errors would be noise, so it was left out of this verdict.");
         }
 
+        // #325: a project with no base class library compiles against nothing, so its errors are a
+        // wall of CS0518 that says nothing about this change. Named, not excluded: the verdict stays
+        // what the compiler said, and the note says why it reads that way and what fixes it.
+        var noCoreLibrary = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var project in scope.Select(candidate.GetProject).OfType<Project>())
+        {
+            if (project.SupportsCompilation
+                && await project.GetCompilationAsync(cancellationToken) is { } compilation
+                && RestoreState.MissesCoreLibrary(compilation))
+            {
+                noCoreLibrary.Add(project.Name);
+            }
+        }
+        if (noCoreLibrary.Count > 0)
+        {
+            notes.Add(RestoreState.CoreLibraryNote(noCoreLibrary));
+        }
+
         var verdict = new VerificationVerdict
         {
             Scope = scope.Select(id => candidate.GetProject(id)?.Name ?? id.ToString())
