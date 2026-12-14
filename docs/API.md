@@ -956,7 +956,7 @@ Every use site of a symbol across the solution. **Read-only.**
   resolvedPath: string;      // Absolute .sln/.csproj that was actually loaded
   symbol: string;
   fullName: string;
-  totalReferences: number;   // Count before `max`
+  totalReferences: number;   // Count before `max`; a use site in a multi-targeted project counts once, not once per target framework
   truncated?: boolean;       // Present (and `true`) only when capped; omitted when not truncated
   references: Array<{
     file: string;    // Relative to resolvedPath's directory, forward slashes

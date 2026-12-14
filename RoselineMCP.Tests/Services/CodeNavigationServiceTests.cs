@@ -353,6 +353,42 @@ public class CodeNavigationServiceTests
         result.References.ShouldContain(r => r.Snippet.Contains("Spin()"));
     }
 
+    // A multi-targeted project loads once per target framework, so one source file is a document in
+    // several projects. Each use site must still be reported once (measured on this repo:
+    // 218 references reported for 85 real ones, 145 call-graph nodes for 57).
+    private static CodeNavigationService CreateMultiTargetedService()
+    {
+        var shared = Path.Combine(Path.GetTempPath(), "roseline-multitarget", "Calc.cs");
+        const string code =
+            "public interface ICalc { int Add(int a, int b); } "
+            + "public class Calc : ICalc { public int Add(int a, int b) { return a + b; } } "
+            + "public class User { public int Twice(ICalc c, int x) { return c.Add(x, x); } }";
+        return CreateSolutionService(
+        [
+            ("Lib(net10.0)", [(shared, code)]),
+            ("Lib(net11.0)", [(shared, code)])
+        ]);
+    }
+
+    [Fact]
+    public async Task FindReferences_Reports_Each_Use_Site_Once_In_A_Multi_Targeted_Project()
+    {
+        var result = await CreateMultiTargetedService()
+            .FindReferencesAsync("Lib(net10.0)", "ICalc.Add", includeDefinition: false, 100, CancellationToken.None);
+
+        result.References.Count(r => r.Snippet.Contains("c.Add(x, x)")).ShouldBe(1);
+        result.TotalReferences.ShouldBe(result.References.Count);
+    }
+
+    [Fact]
+    public async Task GetCallGraph_Reports_Each_Caller_Once_In_A_Multi_Targeted_Project()
+    {
+        var result = await CreateMultiTargetedService()
+            .GetCallGraphAsync("Lib(net10.0)", "ICalc.Add", "callers", 1, 100, CancellationToken.None);
+
+        result.Callers!.Count(n => n.FullName.Contains("Twice")).ShouldBe(1);
+    }
+
     [Fact]
     public async Task SearchSymbols_File_Outline_Finds_File_In_Unreferenced_Sibling_Project()
     {
