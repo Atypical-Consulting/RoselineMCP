@@ -99,6 +99,29 @@ public class VerificationService : IVerificationService, IDisposable
                 + "verification did not compile.");
         }
 
+        // #325: a project with no base class library compiles against nothing, so its errors are a
+        // wall of CS0518 that says nothing about this change. Named, not excluded: the verdict stays
+        // what the compiler said, and the note says why it reads that way and what fixes it. Checked
+        // BEFORE the restore check below, because a non-SDK project also has no project.assets.json
+        // and a restore does not bring a missing BCL back. Only a project whose (cached) errors
+        // already carry CS0518 pays for a compilation, so a healthy solution's warm path is unchanged.
+        var noCoreLibrary = new HashSet<ProjectId>();
+        foreach (var project in scope.Select((baseline ?? candidate).GetProject).OfType<Project>())
+        {
+            if (project.SupportsCompilation
+                && (await ErrorsForProjectAsync(project, cancellationToken)).Any(e => e.Id == "CS0518")
+                && await project.GetCompilationAsync(cancellationToken) is { } compilation
+                && RestoreState.MissesCoreLibrary(compilation))
+            {
+                noCoreLibrary.Add(project.Id);
+            }
+        }
+        if (noCoreLibrary.Count > 0)
+        {
+            notes.Add(RestoreState.CoreLibraryNote(
+                noCoreLibrary.Select(id => candidate.GetProject(id)?.Name ?? id.ToString()).Order(StringComparer.Ordinal)));
+        }
+
         // #294: a project whose packages were never restored (a fresh git worktree) loads without its
         // package references, so every use of a package type is an error. Counted, that noise reads
         // as `compiles: false`; diffed, it yields bogus `resolved` entries and can invent an
@@ -109,6 +132,7 @@ public class VerificationService : IVerificationService, IDisposable
         foreach (var project in scope.Select((baseline ?? candidate).GetProject).OfType<Project>())
         {
             if (project.SupportsCompilation
+                && !noCoreLibrary.Contains(project.Id)
                 && RestoreState.IsUnrestored(project)
                 && (await ErrorsForProjectAsync(project, cancellationToken)).Any(e => RestoreState.MissingReferenceIds.Contains(e.Id)))
             {
@@ -125,24 +149,6 @@ public class VerificationService : IVerificationService, IDisposable
                 + " has no project.assets.json and already misses types, so its packages were never restored"
                 + " (run `dotnet restore`)."
                 + " Its compiler errors would be noise, so it was left out of this verdict.");
-        }
-
-        // #325: a project with no base class library compiles against nothing, so its errors are a
-        // wall of CS0518 that says nothing about this change. Named, not excluded: the verdict stays
-        // what the compiler said, and the note says why it reads that way and what fixes it.
-        var noCoreLibrary = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (var project in scope.Select(candidate.GetProject).OfType<Project>())
-        {
-            if (project.SupportsCompilation
-                && await project.GetCompilationAsync(cancellationToken) is { } compilation
-                && RestoreState.MissesCoreLibrary(compilation))
-            {
-                noCoreLibrary.Add(project.Name);
-            }
-        }
-        if (noCoreLibrary.Count > 0)
-        {
-            notes.Add(RestoreState.CoreLibraryNote(noCoreLibrary));
         }
 
         var verdict = new VerificationVerdict
