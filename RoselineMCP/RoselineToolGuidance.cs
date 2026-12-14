@@ -8,6 +8,15 @@ namespace RoselineMCP;
 /// </summary>
 internal static class RoselineToolGuidance
 {
+    /// <summary>
+    /// Tool <c>_meta</c> key that exempts a tool from Claude Code's deferred loading. A deferred tool
+    /// costs a <c>ToolSearch</c> round trip before its first call, and a model that has to pay it
+    /// often greps instead: measured on this repository, the navigation tools were the first call in
+    /// 4 sessions of 8 when deferred and 10 of 10 when loaded. Set only on the four entry points,
+    /// because every always-loaded schema is paid in every session. Other clients ignore the key.
+    /// </summary>
+    public const string AlwaysLoadMetaKey = "anthropic/alwaysLoad";
+
     public const string Instructions =
         """
         RoselineMCP gives you Roslyn-powered, token-efficient navigation of a C# solution. When a task

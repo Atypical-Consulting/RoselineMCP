@@ -429,6 +429,9 @@ When implementing new tools:
    `RoselineToolDescriptions.ProjectAutoDiscoveryLimit` when `project` is optional. Keep the whole
    description ≤ 165 words — `ToolDescriptionContractTests` enforces all three (and the tool count,
    so a new tool trips it until you opt it in deliberately)
+7. Leave the tool deferred unless it is a navigation entry point: `[McpMeta(RoselineToolGuidance.AlwaysLoadMetaKey, true)]`
+   exempts a tool from Claude Code's `ToolSearch` deferral and is pinned to four tools by
+   `ToolDescriptionContractTests` — each one added costs its schema in every session
 
 Example:
 ```csharp

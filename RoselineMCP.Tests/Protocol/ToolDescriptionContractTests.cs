@@ -40,6 +40,22 @@ public class ToolDescriptionContractTests
     private const int MaxWords = 165;
 
     /// <summary>
+    /// Exactly the four navigation entry points are exempt from Claude Code's deferred loading.
+    /// Adding one costs its schema in every session; removing one puts a ToolSearch round trip back
+    /// in front of it — either way a deliberate edit here.
+    /// </summary>
+    [Fact]
+    public void Only_The_Navigation_Entry_Points_Are_Always_Loaded()
+    {
+        typeof(RoselineToolDescriptions).Assembly.GetTypes()
+            .SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Static))
+            .Where(m => m.GetCustomAttributes<McpMetaAttribute>()
+                .Any(a => a.Name == "anthropic/alwaysLoad" && a.JsonValue == "true"))
+            .Select(m => m.Name)
+            .ShouldBe(["SearchSymbols", "GetSymbolInfo", "FindReferences", "GetCallGraph"], ignoreOrder: true);
+    }
+
+    /// <summary>
     /// Every <c>[McpServerTool]</c> method in the server assembly, as
     /// <c>(methodName, description, hasOptionalProject)</c>. Reflected once, in
     /// <see cref="ReflectedTools"/>, so this contract and <c>WebsiteToolsDataContractTests</c>'

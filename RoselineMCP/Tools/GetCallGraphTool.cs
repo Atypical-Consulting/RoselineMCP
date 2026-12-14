@@ -17,6 +17,7 @@ public static class GetCallGraphTool
     /// <summary>
     /// Builds a caller and/or callee graph for a method with cycle detection.
     /// </summary>
+    [McpMeta(RoselineToolGuidance.AlwaysLoadMetaKey, true)]
     [McpServerTool(Title = "Get Call Graph", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false, UseStructuredContent = true)]
     [Description("Trace who calls a C# method (and/or what it calls) as a depth-bounded, cycle-safe tree — instead of reading method bodies to follow control flow. Prefer this over Read to answer 'who calls this' / 'what does this call'. Read-only: never modifies any files on disk. Limitations: depth is capped at 3; virtual/interface dispatch resolves to declarations, not runtime targets."
         + RoselineToolDescriptions.ProjectAutoDiscoveryLimit
