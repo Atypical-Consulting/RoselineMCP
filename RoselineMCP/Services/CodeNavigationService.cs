@@ -488,7 +488,8 @@ public class CodeNavigationService : ICodeNavigationService
         string symbol,
         bool includeDefinition,
         int max,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? path = null)
     {
         using var loaded = await _projectLoader.LoadAsync(project, cancellationToken);
         try
@@ -519,8 +520,15 @@ public class CodeNavigationService : ICodeNavigationService
                 .ThenBy(r => r.Line)
                 .ToList();
 
+            // Relativize before filtering: `path` is a prefix of the file as the caller sees it.
+            RelativizePaths(ordered, loaded.BaseDirectory);
+            if (!string.IsNullOrWhiteSpace(path))
+            {
+                var prefix = path.Replace('\\', '/').TrimStart('.', '/');
+                ordered = ordered.Where(r => r.File.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList();
+            }
+
             var capped = ordered.Take(Math.Max(1, max)).ToList();
-            RelativizePaths(capped, loaded.BaseDirectory);
 
             return new ReferencesResponse
             {

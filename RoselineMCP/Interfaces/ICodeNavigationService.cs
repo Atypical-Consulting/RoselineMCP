@@ -52,7 +52,8 @@ public interface ICodeNavigationService
         string symbol,
         bool includeDefinition,
         int max,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        string? path = null);
 
     /// <summary>
     /// Finds implementations of an interface (or interface member), overrides of a virtual/abstract
