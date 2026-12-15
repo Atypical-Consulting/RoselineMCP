@@ -40,6 +40,11 @@ public class ReferencesResponse
     /// Warnings about how far this answer can be trusted — today, a project that was never restored
     /// (<c>dotnet restore</c>), whose package types are unresolved. Omitted when there is nothing to say.
     /// </summary>
+    /// <summary>For an interface, virtual, abstract or override member: the declarations implementing or overriding it (<c>Type.Member file:line</c>). They are not use sites, but a rename edits them too. Empty means none; omitted for other symbols.</summary>
+    [JsonPropertyName("implementations")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? Implementations { get; set; }
+
     /// <summary>With <c>members</c>: one entry per member of the queried type, with its reference counts over the (path-filtered) rows. Omitted otherwise.</summary>
     [JsonPropertyName("targets")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

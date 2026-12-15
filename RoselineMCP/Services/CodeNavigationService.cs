@@ -621,6 +621,7 @@ public class CodeNavigationService : ICodeNavigationService
 
             return new ReferencesResponse
             {
+                Implementations = byMember ? null : await FindImplementingDeclarationsAsync(loaded, resolved, path, cancellationToken),
                 ResolvedPath = loaded.ResolvedPath,
                 Notes = await RestoreState.DescribeAsync(loaded.Solution, cancellationToken),
                 Symbol = resolved.Name,
@@ -649,6 +650,32 @@ public class CodeNavigationService : ICodeNavigationService
             await RestoreState.StampAsync(ex, loaded.Solution, cancellationToken);
             throw;
         }
+    }
+
+    /// <summary>
+    /// The declarations that implement or override <paramref name="symbol"/> — not use sites, so
+    /// absent from the rows, yet a rename or signature change edits them too. <c>null</c> for a
+    /// symbol that cannot be implemented or overridden; an empty list says there are none.
+    /// </summary>
+    private static async Task<List<string>?> FindImplementingDeclarationsAsync(
+        LoadedProject loaded, ISymbol symbol, string? path, CancellationToken cancellationToken)
+    {
+        if (symbol is not (IMethodSymbol or IPropertySymbol or IEventSymbol)
+            || !(symbol.ContainingType?.TypeKind == TypeKind.Interface || symbol.IsVirtual || symbol.IsAbstract || symbol.IsOverride))
+        {
+            return null;
+        }
+
+        var prefix = string.IsNullOrWhiteSpace(path) ? null : path.Replace('\\', '/').TrimStart('.', '/');
+        var found = (await SymbolFinder.FindImplementationsAsync(symbol, loaded.Solution, projects: null, cancellationToken))
+            .Concat(await SymbolFinder.FindOverridesAsync(symbol, loaded.Solution, projects: null, cancellationToken));
+        return found
+            .Select(s => (Symbol: s, Location: SymbolResolver.LocationOf(s)))
+            .Where(x => x.Location.File != null)
+            .Select(x => (x.Symbol, File: SymbolResolver.Relativize(x.Location.File, loaded.BaseDirectory)!, x.Location.Line))
+            .Where(x => prefix == null || x.File.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            .Select(x => $"{x.Symbol.ContainingType?.Name}.{x.Symbol.Name} {x.File}:{x.Line}")
+            .Distinct().OrderBy(x => x, StringComparer.Ordinal).ToList();
     }
 
     private static ReferenceLocation ToReferenceLocation(Location location)
