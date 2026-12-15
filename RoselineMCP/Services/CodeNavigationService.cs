@@ -285,7 +285,7 @@ public class CodeNavigationService : ICodeNavigationService
         var references = model == null || root == null
             ? new List<string>()
             : root.DescendantNodes(textLine.Span).OfType<SimpleNameSyntax>()
-                .Where(n => textLine.Span.Contains(n.SpanStart))
+                .Where(n => textLine.Span.Contains(n.SpanStart) && n is not IdentifierNameSyntax { IsVar: true })
                 .Select(n => model.GetSymbolInfo(n, cancellationToken).Symbol)
                 .Where(s => s is IMethodSymbol or IPropertySymbol or IFieldSymbol or IEventSymbol or INamedTypeSymbol)
                 .Select(s => s is IMethodSymbol { MethodKind: MethodKind.Constructor } ? s.ContainingType : s!)
@@ -773,7 +773,8 @@ public class CodeNavigationService : ICodeNavigationService
                     or (int)CS.SyntaxKind.SingleLineRawStringLiteralToken or (int)CS.SyntaxKind.MultiLineRawStringLiteralToken)
                 .Select(t => t.Span)
                 .Concat(root.DescendantTrivia()
-                    .Where(t => t.RawKind is (int)CS.SyntaxKind.SingleLineCommentTrivia or (int)CS.SyntaxKind.MultiLineCommentTrivia)
+                    .Where(t => t.RawKind is (int)CS.SyntaxKind.SingleLineCommentTrivia or (int)CS.SyntaxKind.MultiLineCommentTrivia
+                        or (int)CS.SyntaxKind.SingleLineDocumentationCommentTrivia or (int)CS.SyntaxKind.MultiLineDocumentationCommentTrivia)
                     .Select(t => t.Span));
             foreach (var span in spans)
             {

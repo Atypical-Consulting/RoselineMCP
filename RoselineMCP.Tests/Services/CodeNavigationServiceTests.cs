@@ -317,6 +317,34 @@ public class CodeNavigationServiceTests
     }
 
     [Fact]
+    public async Task SearchSymbols_Text_Finds_Strings_Comments_And_Doc_Comments_Whole_Word_Any_Case()
+    {
+        var service = CreateService("Demo", ("A.cs",
+            "public class Cfg\n{\n    /// <summary>Reads <c>App:Guard</c>.</summary>\n    public string Key => \"app:guard\";\n    public string Other => \"App:GuardEndpoint\"; // App:Guard again\n    public int AppGuard;\n}"));
+
+        var result = await service.SearchSymbolsAsync("Demo", null, null, null, 50, CancellationToken.None, text: "App:Guard");
+
+        result.TextMentions.ShouldBe([
+            "A.cs:3: /// <summary>Reads <c>App:Guard</c>.</summary>",
+            "A.cs:4: public string Key => \"app:guard\";",
+            "A.cs:5: public string Other => \"App:GuardEndpoint\"; // App:Guard again"]);
+        result.Truncated.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task SearchSymbols_File_With_A_Line_Returns_The_Enclosing_Member_And_What_The_Line_References()
+    {
+        var service = CreateService("Demo", ("A.cs",
+            "public static class Fmt { public static string Format(int v) => v.ToString(); }\npublic class Runner\n{\n    public string Run(int v)\n    {\n        var text = Fmt.Format(v);\n        return text;\n    }\n    public void Other() { }\n}"));
+
+        var result = await service.SearchSymbolsAsync("Demo", null, "A.cs:line 6", null, 50, CancellationToken.None);
+
+        result.Symbols.Select(s => s.Name).ShouldBe(["Runner", "Run"]);
+        result.Line!.Text.ShouldBe("var text = Fmt.Format(v);");
+        result.Line.References.ShouldBe(["Fmt", "Fmt.Format"]);
+    }
+
+    [Fact]
     public async Task FindReferences_Lists_The_Strings_And_Comments_Naming_The_Symbol()
     {
         var service = CreateService("Demo", ("A.cs",
