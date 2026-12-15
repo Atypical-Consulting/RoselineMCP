@@ -40,6 +40,11 @@ public class ReferencesResponse
     /// Warnings about how far this answer can be trusted — today, a project that was never restored
     /// (<c>dotnet restore</c>), whose package types are unresolved. Omitted when there is nothing to say.
     /// </summary>
+    /// <summary>With <c>members</c>: one entry per member of the queried type, with its reference counts over the (path-filtered) rows. Omitted otherwise.</summary>
+    [JsonPropertyName("targets")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<ReferenceTarget>? Targets { get; set; }
+
     [JsonPropertyName("notes")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? Notes { get; set; }
@@ -60,6 +65,11 @@ public class ReferenceLocation
     /// <c>Type.Member</c> enclosing the reference (<c>.ctor</c> for a constructor) — the caller, for
     /// an invocation. Omitted when the reference is not inside a member (base list, type-level attribute).
     /// </summary>
+    /// <summary>With <c>members</c>: the member of the queried type this row refers to. Omitted otherwise.</summary>
+    [JsonPropertyName("target")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Target { get; set; }
+
     [JsonPropertyName("member")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Member { get; set; }
@@ -67,4 +77,23 @@ public class ReferenceLocation
     /// <summary>The trimmed source line containing the reference, for at-a-glance context.</summary>
     [JsonPropertyName("snippet")]
     public string Snippet { get; set; } = string.Empty;
+}
+
+/// <summary>A member of the type queried with <c>members</c>, and how much it is used.</summary>
+public class ReferenceTarget
+{
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>Declaration signature, accessibility included.</summary>
+    [JsonPropertyName("signature")]
+    public string Signature { get; set; } = string.Empty;
+
+    /// <summary>References to this member among the rows.</summary>
+    [JsonPropertyName("references")]
+    public int References { get; set; }
+
+    /// <summary>Of those, the ones whose enclosing member belongs to another type.</summary>
+    [JsonPropertyName("fromOtherTypes")]
+    public int FromOtherTypes { get; set; }
 }

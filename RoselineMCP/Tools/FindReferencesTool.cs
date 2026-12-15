@@ -19,7 +19,7 @@ public static class FindReferencesTool
     /// </summary>
     [McpMeta(RoselineToolGuidance.AlwaysLoadMetaKey, true)]
     [McpServerTool(Title = "Find References", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false, UseStructuredContent = true)]
-    [Description("List every use site of a C# symbol across the whole solution (file, line, enclosing Type.Member, one-line snippet) — instead of grepping and opening every referencing file. Prefer this over Grep/Read to answer 'where is this used' or 'which methods call this': `member` is the caller, so no follow-up call is needed. Pass `path` to keep one project's rows (e.g. leave tests out). Read-only: never modifies any files on disk. Limitations: capped by max (default 100); finds source references only, not reflection or string-based use."
+    [Description("List every use site of a C# symbol across the whole solution (file, line, enclosing Type.Member, one-line snippet) — instead of grepping and opening every referencing file. Prefer this over Grep/Read to answer 'where is this used' or 'which methods call this': `member` is the caller, so no follow-up call is needed. Pass `path` to keep one project's rows (e.g. leave tests out). On a type, members:true covers all its members in one call: who uses each, and which are unused. Read-only: never modifies any files on disk. Limitations: capped by max (default 100); finds source references only, not reflection or string-based use."
         + RoselineToolDescriptions.ProjectAutoDiscoveryLimit
         + " Example: find_references{symbol:'UserService.GetUser', max:50} -> resolvedPath + references[] (file, line, member, snippet).")]
     public static async Task<ToolResult<ReferencesResponse>> FindReferences(
@@ -34,6 +34,8 @@ public static class FindReferencesTool
         string? project = null,
         [Description("Only return references in files under this path prefix, relative to the solution directory, e.g. 'src/App/' to leave out tests. Optional.")]
         string? path = null,
+        [Description("For a type: search every member it declares instead of the type itself. Each row names its `target` member, and `targets` gives every member's signature with its reference counts, 0 included (default: false)")]
+        bool members = false,
         IOptions<RoselineMcpOptions>? options = null,
         ILoggerFactory? loggerFactory = null,
         McpServer? server = null,
@@ -45,7 +47,7 @@ public static class FindReferencesTool
         try
         {
             var result = await navigationService.FindReferencesAsync(
-                project, symbol, includeDefinition, max, timeoutSource.Token, path);
+                project, symbol, includeDefinition, max, timeoutSource.Token, path, members);
 
             invocation.MarkSuccess();
             return ToolResult<ReferencesResponse>.Success(result);

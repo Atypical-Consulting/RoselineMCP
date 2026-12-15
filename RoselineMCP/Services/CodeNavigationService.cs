@@ -561,34 +561,51 @@ public class CodeNavigationService : ICodeNavigationService
         bool includeDefinition,
         int max,
         CancellationToken cancellationToken = default,
-        string? path = null)
+        string? path = null,
+        bool members = false)
     {
         using var loaded = await _projectLoader.LoadAsync(project, cancellationToken);
         try
         {
             var resolved = await SymbolResolver.ResolveOrThrowAsync(loaded.Solution, loaded.Project, symbol, cancellationToken);
 
-            var referenced = await SymbolFinder.FindReferencesAsync(resolved, loaded.Solution, cancellationToken);
+            // members: one search per declared member of a type, each row naming its target, so
+            // "who calls each method of this interface" is one call instead of one per member.
+            var byMember = members && resolved is INamedTypeSymbol;
+            var targets = byMember
+                ? ((INamedTypeSymbol)resolved).GetMembers()
+                    .Where(m => !m.IsImplicitlyDeclared && m is not INamedTypeSymbol && m is not IMethodSymbol { AssociatedSymbol: not null })
+                    .ToList()
+                : [resolved];
 
-            var locations = new List<Location>();
-            foreach (var reference in referenced)
+            var locations = new List<(Location Location, string? Target)>();
+            foreach (var target in targets)
             {
-                if (includeDefinition)
+                foreach (var reference in await SymbolFinder.FindReferencesAsync(target, loaded.Solution, cancellationToken))
                 {
-                    locations.AddRange(reference.Definition.Locations.Where(l => l.IsInSource));
-                }
+                    if (includeDefinition)
+                    {
+                        locations.AddRange(reference.Definition.Locations.Where(l => l.IsInSource).Select(l => (l, byMember ? target.Name : null)));
+                    }
 
-                locations.AddRange(reference.Locations
-                    .Where(l => !l.IsImplicit && l.Location.IsInSource)
-                    .Select(l => l.Location));
+                    locations.AddRange(reference.Locations
+                        .Where(l => !l.IsImplicit && l.Location.IsInSource)
+                        .Select(l => (l.Location, byMember ? target.Name : null)));
+                }
             }
 
             // A multi-targeted project is one Roslyn project per target framework, so the same use
             // site comes back once per project that holds the file: report it once.
             var ordered = locations
-                .DistinctBy(l => (l.GetLineSpan().Path, l.SourceSpan))
-                .Select(ToReferenceLocation)
-                .OrderBy(r => r.File, StringComparer.Ordinal)
+                .DistinctBy(l => (l.Location.GetLineSpan().Path, l.Location.SourceSpan, l.Target))
+                .Select(l =>
+                {
+                    var row = ToReferenceLocation(l.Location);
+                    row.Target = l.Target;
+                    return row;
+                })
+                .OrderBy(r => r.Target, StringComparer.Ordinal)
+                .ThenBy(r => r.File, StringComparer.Ordinal)
                 .ThenBy(r => r.Line)
                 .ToList();
 
@@ -610,7 +627,18 @@ public class CodeNavigationService : ICodeNavigationService
                 FullName = resolved.ToDisplayString(SymbolResolver.FullNameFormat),
                 TotalReferences = ordered.Count,
                 Truncated = ordered.Count > capped.Count,
-                References = capped
+                References = capped,
+                // Counted on the filtered rows, before the cap: with `path`, 0 means "not from there".
+                // The signature carries the accessibility, which is what "unused public API" needs.
+                Targets = byMember
+                    ? targets.GroupBy(t => t.Name).Select(g => new ReferenceTarget
+                    {
+                        Name = g.Key,
+                        Signature = g.First().ToDisplayString(SymbolResolver.SignatureFormat),
+                        References = ordered.Count(r => r.Target == g.Key),
+                        FromOtherTypes = ordered.Count(r => r.Target == g.Key && r.Member?.StartsWith(resolved.Name + ".", StringComparison.Ordinal) != true)
+                    }).ToList()
+                    : null
             };
         }
         catch (Exception ex)
