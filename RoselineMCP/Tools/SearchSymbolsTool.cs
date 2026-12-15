@@ -27,7 +27,7 @@ public static class SearchSymbolsTool
         ICodeNavigationService navigationService,
         [Description("Name pattern to match (substring, or wildcard with * and ?, e.g. '*Service' or 'Get*'). Omit to outline a single file via the 'file' parameter.")]
         string? query = null,
-        [Description("Optional file (name or path suffix) to restrict the search to, or to outline when 'query' is omitted")]
+        [Description("Optional file (name or path suffix) to restrict the search to, or to outline when 'query' is omitted; a folder (e.g. 'src/Interfaces/') searches every file under it")]
         string? file = null,
         [Description("Optional kind filter, e.g. ['class','interface','method','property','field','enum']; also accepts 'type' and 'member'")]
         string[]? kinds = null,

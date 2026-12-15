@@ -88,9 +88,28 @@ public class CodeNavigationService : ICodeNavigationService
         {
             var kindFilter = NormalizeKinds(kinds);
 
+            var requestedFile = file;
+            // A folder ("src/Interfaces/") is a scope, not a file to outline: search under it.
+            var folder = file != null && (file.EndsWith('/') || file.EndsWith('\\') || (file.Contains('/') && Path.GetExtension(file).Length == 0))
+                ? file.Replace('\\', '/').TrimStart('.', '/').TrimEnd('/') + "/"
+                : null;
+            if (folder != null)
+            {
+                file = null;
+                query = string.IsNullOrWhiteSpace(query) ? "*" : query;
+            }
+
             var symbols = file != null
                 ? await OutlineFileAsync(loaded.Solution, loaded.Project, file, query, loaded.WorkspaceFailures, cancellationToken)
                 : await SearchSolutionAsync(loaded.Solution, loaded.Project, query!, cancellationToken);
+
+            if (folder != null)
+            {
+                symbols = symbols
+                    .Where(s => SymbolResolver.Relativize(SymbolResolver.LocationOf(s).File, loaded.BaseDirectory)
+                        ?.StartsWith(folder, StringComparison.OrdinalIgnoreCase) == true)
+                    .ToList();
+            }
 
             var filtered = symbols.Where(s => MatchesKinds(s, kindFilter)).ToList();
 
@@ -142,7 +161,7 @@ public class CodeNavigationService : ICodeNavigationService
                 ResolvedPath = loaded.ResolvedPath,
                 Notes = await RestoreState.DescribeAsync(loaded.Solution, cancellationToken),
                 Query = query,
-                File = file,
+                File = requestedFile,
                 TotalFound = ordered.Count,
                 Truncated = ordered.Count > capped.Count,
                 Symbols = capped
