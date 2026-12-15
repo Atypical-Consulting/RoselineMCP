@@ -987,6 +987,7 @@ Every use site of a symbol across the solution. **Read-only.**
     target?: string; // With `members`: the member of the queried type this row refers to
     snippet: string; // Trimmed source line
   }>;
+  textMentions?: string[];    // String literals and comments naming the symbol, as `file:line: text` (first 10). Empty = none; omitted with `members`
   implementations?: string[]; // Interface/virtual/abstract/override member only: the declarations implementing or overriding it, as `Type.Member file:line`. Empty = none
   targets?: Array<{           // With `members` only: one entry per member, used or not
     name: string;
@@ -998,6 +999,10 @@ Every use site of a symbol across the solution. **Read-only.**
 }
 ```
 
+`textMentions` and `implementations` are the two things a reference search does not bind and an
+agent otherwise greps for: asked after the fact why it ran `grep` on a complete result, a session
+named string/comment mentions first and, once those were reported, implementing declarations. Only
+with both does the grep stop (8 of 8 sessions, against 4 of 9 with `implementations` alone).
 `implementations` exists because an implementing declaration is not a use site: without it, "what
 changes if I rename this interface method" needed a second search for the classes implementing the
 interface. `members: true` turns N calls into one — "who calls each method of this interface"
@@ -1780,7 +1785,7 @@ edit ones) also carry `notes?: string[]`, present only when a loaded project was
 - `SymbolSearchResponse` — `project`, `query`, `file`, `totalFound`, `truncated` (always present), `symbols: SymbolSummary[]` (each type gains `implementations?` when asked)
 - `SymbolInfoResponse` — `name`, `fullName`, `kind`, `signature`, and (omitted when empty/absent) `modifiers[]`, `baseTypes[]`, `interfaces[]`, `documentation`, `definitionFile`, `definitionLine`, `members[]` (types), `source` (no `accessibility` — it is inside `signature`)
 - `SymbolAtPositionResponse` — `name`, `fullName`, `kind`, `signature`, `isDeclaration`, and (omitted when empty/absent) `containingType` (simple name), `documentation`, `definitionFile`, `definitionLine`
-- `ReferencesResponse` — `symbol`, `fullName`, `totalReferences`, `truncated` (always present), `references: ReferenceLocation[]` (`file`, `line`, `member?`, `target?`, `snippet`), `implementations?[]`, `targets?: ReferenceTarget[]` (`name`, `signature`, `references`, `fromOtherTypes`)
+- `ReferencesResponse` — `symbol`, `fullName`, `totalReferences`, `truncated` (always present), `references: ReferenceLocation[]` (`file`, `line`, `member?`, `target?`, `snippet`), `textMentions?[]`, `implementations?[]`, `targets?: ReferenceTarget[]` (`name`, `signature`, `references`, `fromOtherTypes`)
 - `ImplementationsResponse` — `symbol`, `fullName`, `kind`, `totalFound`, `truncated` (always present), `implementations: SymbolSummary[]`
 - `CallGraphResponse` — `method`, `fullName`, `direction`, `depth`, `truncated` (always present), `callers?`, `callees?` of `CallGraphNode` (`fullName` with simple parameter-type names, `file`, `line`, `truncated?`, `children?`; no per-node `signature`)
 - `TypeHierarchyResponse` — `type`, `fullName`, `direction`, `baseTypes?`, `interfaces?`, `derivedTypes?` (all `SymbolSummary[]`), `derivedTypesTruncated?` (omitted when not truncated)

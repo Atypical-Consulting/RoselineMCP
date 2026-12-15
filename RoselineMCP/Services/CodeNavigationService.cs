@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Microsoft.CodeAnalysis;
+using CS = Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FindSymbols;
 using Microsoft.CodeAnalysis.Text;
@@ -641,6 +642,7 @@ public class CodeNavigationService : ICodeNavigationService
             return new ReferencesResponse
             {
                 Implementations = byMember ? null : await FindImplementingDeclarationsAsync(loaded, resolved, path, cancellationToken),
+                TextMentions = byMember ? null : await FindTextMentionsAsync(loaded, resolved.Name, path, cancellationToken),
                 ResolvedPath = loaded.ResolvedPath,
                 Notes = await RestoreState.DescribeAsync(loaded.Solution, cancellationToken),
                 Symbol = resolved.Name,
@@ -669,6 +671,47 @@ public class CodeNavigationService : ICodeNavigationService
             await RestoreState.StampAsync(ex, loaded.Solution, cancellationToken);
             throw;
         }
+    }
+
+    /// <summary>
+    /// String literals and comments naming <paramref name="name"/> as a whole word: what a
+    /// reference search cannot bind (reflection, string-based use, prose). Reported with the line's
+    /// text, empty included, so the caller need not grep to rule them out. First 10.
+    /// </summary>
+    private static async Task<List<string>> FindTextMentionsAsync(
+        LoadedProject loaded, string name, string? path, CancellationToken cancellationToken)
+    {
+        var prefix = string.IsNullOrWhiteSpace(path) ? null : path.Replace('\\', '/').TrimStart('.', '/');
+        var word = new System.Text.RegularExpressions.Regex($@"(?<!\w){System.Text.RegularExpressions.Regex.Escape(name)}(?!\w)");
+        var mentions = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var document in loaded.Solution.Projects.SelectMany(p => p.Documents).DistinctBy(d => d.FilePath))
+        {
+            if (document.FilePath == null) continue;
+            var file = SymbolResolver.Relativize(document.FilePath, loaded.BaseDirectory) ?? document.FilePath;
+            if (prefix != null && !file.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+            var text = await document.GetTextAsync(cancellationToken);
+            if (!text.ToString().Contains(name, StringComparison.Ordinal)) continue;
+
+            var root = await document.GetSyntaxRootAsync(cancellationToken);
+            if (root == null) continue;
+            var spans = root.DescendantTokens()
+                .Where(t => t.RawKind is (int)CS.SyntaxKind.StringLiteralToken or (int)CS.SyntaxKind.InterpolatedStringTextToken
+                    or (int)CS.SyntaxKind.SingleLineRawStringLiteralToken or (int)CS.SyntaxKind.MultiLineRawStringLiteralToken)
+                .Select(t => t.Span)
+                .Concat(root.DescendantTrivia()
+                    .Where(t => t.RawKind is (int)CS.SyntaxKind.SingleLineCommentTrivia or (int)CS.SyntaxKind.MultiLineCommentTrivia)
+                    .Select(t => t.Span));
+            foreach (var span in spans)
+            {
+                foreach (System.Text.RegularExpressions.Match match in word.Matches(text.ToString(span)))
+                {
+                    var line = text.Lines.GetLineFromPosition(span.Start + match.Index);
+                    mentions.Add($"{file}:{line.LineNumber + 1}: {line.ToString().Trim()}");
+                }
+            }
+        }
+
+        return mentions.Take(10).ToList();
     }
 
     /// <summary>

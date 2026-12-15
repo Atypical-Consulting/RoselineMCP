@@ -537,7 +537,7 @@ Every use site of a symbol across the solution, as location, enclosing member + 
 findReferences({ project: "MyApp.Core", symbol: "GetUser", includeDefinition: false, max: 100, path: "src/MyApp.Core/" })
 ```
 
-**Returns:** `references` (file — relative to `resolvedPath`'s directory, line, `member` — enclosing `Type.Member`, snippet; `target` with `members`), `totalReferences`, `truncated` (always present; `false` = the list is whole), `implementations` (for an interface/virtual member: the declarations implementing or overriding it — with the rows, every place a rename touches), `targets` (with `members`: each member's signature and reference counts, unused ones included). Also `notes` when a project was never restored.
+**Returns:** `references` (file — relative to `resolvedPath`'s directory, line, `member` — enclosing `Type.Member`, snippet; `target` with `members`), `totalReferences`, `truncated` (always present; `false` = the list is whole), `textMentions` (strings and comments naming the symbol — empty means there is nothing to grep for), `implementations` (for an interface/virtual member: the declarations implementing or overriding it — with the rows, every place a rename touches), `targets` (with `members`: each member's signature and reference counts, unused ones included). Also `notes` when a project was never restored.
 
 #### 8. FindImplementations
 

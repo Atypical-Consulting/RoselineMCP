@@ -317,6 +317,17 @@ public class CodeNavigationServiceTests
     }
 
     [Fact]
+    public async Task FindReferences_Lists_The_Strings_And_Comments_Naming_The_Symbol()
+    {
+        var service = CreateService("Demo", ("A.cs",
+            "public class Calc\n{\n    // Twice wraps Add\n    public int Add(int a) => a;\n    public string Name => \"Add\";\n    public int AddAll() => Add(1);\n}"));
+
+        var result = await service.FindReferencesAsync("Demo", "Calc.Add", includeDefinition: false, 100, CancellationToken.None);
+
+        result.TextMentions.ShouldBe(["A.cs:3: // Twice wraps Add", "A.cs:5: public string Name => \"Add\";"]);
+    }
+
+    [Fact]
     public async Task GetCallGraph_Rejects_NonMethod_Symbol()
     {
         var service = CreateService("Demo", ("A.cs", "public class A { }"));
