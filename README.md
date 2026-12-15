@@ -505,10 +505,11 @@ Find symbols by wildcard/substring name pattern, or outline a single file.
 searchSymbols({
   project: "MyApp.Core",
   query: "*Service",             // Substring, or wildcard with * and ? — omit to outline a file
-  file: "UserService.cs",        // Optional: restrict to one file, or outline it when query omitted
+  file: "UserService.cs",        // Optional: restrict to one file, or outline it when query omitted; a folder ("src/Interfaces/") is a search scope
   kinds: ["class", "method"],    // Optional: filter by kind (also accepts "type" / "member")
   max: 50,                       // Optional (default: 50)
-  implementations: true          // Optional: each returned type also lists its implementers (name, kind, file)
+  implementations: true,         // Optional: each returned type also lists its implementers (name, kind, file)
+  derivedFrom: "IDisposable"     // Optional: only types implementing or deriving from this type (framework types allowed)
 })
 ```
 
@@ -522,21 +523,21 @@ The compact "go to definition": a symbol's declaration metadata and (optionally)
 getSymbolInfo({
   project: "MyApp.Core",
   symbol: "Acme.Users.UserService.GetUser",  // Simple or fully-qualified name
-  includeSource: true                          // Optional (default: true)
+  includeSource: true                          // Optional (default: true); a type over 80 lines returns members without source
 })
 ```
 
-**Returns:** name, fullName, kind, signature, and (each omitted when empty/absent) modifiers, baseTypes, interfaces, documentation, definitionFile/Line, and source. Accessibility is already part of `signature`; `definitionFile` is relative to `resolvedPath`'s directory. Also `notes` when a project was never restored.
+**Returns:** name, fullName, kind, signature, and (each omitted when empty/absent) modifiers, baseTypes, interfaces, documentation, definitionFile/Line, `members` (a type's member signatures, constructors included) and source. A bare name shared by a type and members named after it resolves to the type. Accessibility is already part of `signature`; `definitionFile` is relative to `resolvedPath`'s directory. Also `notes` when a project was never restored.
 
 #### 7. FindReferences
 
-Every use site of a symbol across the solution, as location, enclosing member + one-line snippet — so "which methods call this" is one call. `path` keeps one folder's rows (e.g. leave tests out).
+Every use site of a symbol across the solution, as location, enclosing member + one-line snippet — so "which methods call this" is one call. `path` keeps one folder's rows (e.g. leave tests out). On a type, `members: true` searches every member in one call.
 
 ```typescript
 findReferences({ project: "MyApp.Core", symbol: "GetUser", includeDefinition: false, max: 100, path: "src/MyApp.Core/" })
 ```
 
-**Returns:** `references` (file — relative to `resolvedPath`'s directory, line, `member` — enclosing `Type.Member`, snippet), `totalReferences`, `truncated` (always present; `false` = the list is whole). Also `notes` when a project was never restored.
+**Returns:** `references` (file — relative to `resolvedPath`'s directory, line, `member` — enclosing `Type.Member`, snippet; `target` with `members`), `totalReferences`, `truncated` (always present; `false` = the list is whole), `implementations` (for an interface/virtual member: the declarations implementing or overriding it — with the rows, every place a rename touches), `targets` (with `members`: each member's signature and reference counts, unused ones included). Also `notes` when a project was never restored.
 
 #### 8. FindImplementations
 
@@ -546,7 +547,7 @@ Implementations of an interface/member, overrides of a virtual/abstract member, 
 findImplementations({ project: "MyApp.Core", symbol: "IRepository", max: 100 })
 ```
 
-**Returns:** `implementations` (symbol summaries), `totalFound`, `truncated`. Also `notes` when a project was never restored.
+**Returns:** `implementations` (symbol summaries, in-source types only — a framework interface does not list every assembly's implementers), `totalFound`, `truncated`. Also `notes` when a project was never restored.
 
 #### 9. GetCallGraph
 
@@ -625,7 +626,7 @@ Rename a symbol and update every reference across the solution (Roslyn rename); 
 renameSymbol({ project: "/repo/src/MyApp.Core/MyApp.Core.csproj", symbol: "GetUser", newName: "GetUserById", previewOnly: false })
 ```
 
-**Returns:** symbol, newName, `changedFiles`, `patch`, `previewOnly`, `applied`, `verification`, `notes`.
+**Returns:** symbol, newName, `changedFiles`, `patch`, `oldNameMentions` (C# lines still holding the old name — comments, strings, longer identifiers — so no grep is needed afterwards), `previewOnly`, `applied`, `verification`, `notes`.
 
 > **Every write is compile-verified.** Before `edit_member`, `rename_symbol` or `apply_fixes`
 > touches disk, the candidate change is compiled in memory. If it *introduces* compiler errors —

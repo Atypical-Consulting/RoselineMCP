@@ -858,14 +858,15 @@ Find symbols by name pattern, or outline a single file. **Read-only.**
 {
   project?: string;   // Optional — name, directory, .csproj, .sln, or .slnx; auto-discovered from cwd if omitted
   query?: string;     // Substring, or wildcard with * and ?. Omit to outline via `file`.
-  file?: string;      // Restrict to a file (name or path suffix); outlines it when `query` is omitted
+  file?: string;      // Restrict to a file (name or path suffix); outlines it when `query` is omitted. A folder ('src/Interfaces/') searches every file under it
   kinds?: string[];   // Filter, e.g. ["class","interface","method","property","field","enum"]; also "type"/"member"
   max?: number;       // Maximum symbols (default: 50)
   implementations?: boolean; // Also list each returned type's implementers/derived types (default: false)
+  derivedFrom?: string;      // Only types implementing or deriving from this type, directly or not (name or full name; framework types allowed, e.g. 'IDisposable')
 }
 ```
 
-At least one of `query` or `file` is required (otherwise `ValidationError`).
+At least one of `query`, `file` or `derivedFrom` is required (otherwise `ValidationError`).
 
 #### Response
 
@@ -903,6 +904,12 @@ With `implementations: true`, each returned **type** also carries `implementatio
 file }>` — the source types implementing it (interface) or deriving from it (class). One call then
 maps many interfaces to their implementers; empty array when there are none.
 
+`derivedFrom` is the other direction: it keeps the types whose base chain or interface list contains
+the named type. The match is by name against each type's own hierarchy, so it needs no symbol of
+the solution — `derivedFrom: 'IDisposable'` answers "which of my types are disposable", `Stream`
+subclasses included. `find_implementations` gives the same answer but is deferred by Claude Code;
+agents reach for `search_symbols` first (measured: 128k tokens down to 55k on that question).
+
 ### GetSymbolInfo
 
 Declaration metadata, signature, and (optionally) the source of a single symbol. **Read-only.**
@@ -912,8 +919,8 @@ Declaration metadata, signature, and (optionally) the source of a single symbol.
 ```typescript
 {
   project?: string;        // Optional — name, directory, .csproj, .sln, or .slnx; auto-discovered from cwd if omitted
-  symbol: string;          // Simple or fully-qualified name
-  includeSource?: boolean; // Include the declaration's source text (default: true)
+  symbol: string;          // Simple or fully-qualified name. A bare name shared by one type and by members named after it resolves to the type
+  includeSource?: boolean; // Include the declaration's source text (default: true); withheld for a type over 80 lines
 }
 ```
 
@@ -932,7 +939,8 @@ Declaration metadata, signature, and (optionally) the source of a single symbol.
   documentation?: string;      // XML <summary> text, whitespace-collapsed; omitted when absent
   definitionFile?: string;     // Relative to resolvedPath's directory, forward slashes; omitted when unknown
   definitionLine?: number;     // 1-based; omitted when unknown
-  source?: string;             // Present only when includeSource is true
+  members?: string[];          // Types only: the signature of every declared member, in source order (constructors included)
+  source?: string;             // Present only when includeSource is true — and, for a type, only up to 80 lines; beyond, `notes` says so and `members` stands in
   notes?: string[];      // Only when a loaded project was never restored (see Compile Verification)
 }
 ```
@@ -940,6 +948,11 @@ Declaration metadata, signature, and (optionally) the source of a single symbol.
 The `accessibility` field is not returned separately — it is already part of `signature`. Every
 optional field above is omitted from the JSON when empty/absent, so a minimal symbol collapses to
 just `resolvedPath`, `name`, `fullName`, `kind`, and `signature`.
+
+A type answers with its `members` because that is what a type is asked for — what its constructor
+takes, what it exposes. Without them the tool either returned the whole class (`includeSource`
+defaults to `true`: 840 lines for a service) or named no member at all. To read one body, pass
+`Type.Member` as `symbol`.
 
 ### FindReferences
 
@@ -954,6 +967,7 @@ Every use site of a symbol across the solution. **Read-only.**
   includeDefinition?: boolean; // Also include the declaration (default: false)
   max?: number;                // Maximum references (default: 100)
   path?: string;               // Only references in files under this prefix, relative to resolvedPath's directory (e.g. 'src/App/' to leave tests out)
+  members?: boolean;           // For a type: search every member it declares instead of the type itself (default: false)
 }
 ```
 
@@ -970,11 +984,24 @@ Every use site of a symbol across the solution. **Read-only.**
     file: string;    // Relative to resolvedPath's directory, forward slashes
     line: number;    // 1-based
     member?: string; // Enclosing `Type.Member` (`.ctor` for a constructor) — the caller, for an invocation. Omitted outside a member (base list, type-level attribute)
+    target?: string; // With `members`: the member of the queried type this row refers to
     snippet: string; // Trimmed source line
+  }>;
+  implementations?: string[]; // Interface/virtual/abstract/override member only: the declarations implementing or overriding it, as `Type.Member file:line`. Empty = none
+  targets?: Array<{           // With `members` only: one entry per member, used or not
+    name: string;
+    signature: string;        // Carries the accessibility
+    references: number;       // Rows referring to it (after `path`, before `max`)
+    fromOtherTypes: number;   // Of those, the ones whose enclosing member belongs to another type
   }>;
   notes?: string[];      // Only when a loaded project was never restored (see Compile Verification)
 }
 ```
+
+`implementations` exists because an implementing declaration is not a use site: without it, "what
+changes if I rename this interface method" needed a second search for the classes implementing the
+interface. `members: true` turns N calls into one — "who calls each method of this interface"
+(each row names its `target`) and "which members are unused" (`targets[]` with `references: 0`).
 
 ### FindImplementations
 
@@ -1215,12 +1242,16 @@ call is subject to the [Write Confirmation](#write-confirmation) gate.
   newName: string;
   changedFiles: string[];  // Relative to resolvedPath's directory, forward slashes
   patch: string;           // Unified diff across all changed files
+  oldNameMentions: string[]; // C# lines still containing the old name after the rename, as `file:line: text` (first 20): comments, strings, longer identifiers. Empty = none left
   previewOnly: boolean;
   applied: boolean;        // True only when previewOnly was false, there were changes, and verification did not refuse
   verification?: object;   // The compiler's verdict — see Compile Verification
   notes: string[];
 }
 ```
+
+`oldNameMentions` is what a semantic rename leaves behind. It carries the line's text because a
+bare `file:line` still sent the caller to the file to see what the line was.
 
 ## Tool Annotations
 
@@ -1460,7 +1491,7 @@ public interface ICodeNavigationService
 {
     Task<SymbolSearchResponse> SearchSymbolsAsync(
         string? project, string? query, string? file, string[]? kinds, int max,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default, bool implementations = false, string? derivedFrom = null);
 
     Task<SymbolInfoResponse> GetSymbolInfoAsync(
         string? project, string symbol, bool includeSource,
@@ -1472,7 +1503,7 @@ public interface ICodeNavigationService
 
     Task<ReferencesResponse> FindReferencesAsync(
         string? project, string symbol, bool includeDefinition, int max,
-        CancellationToken cancellationToken = default, string? path = null);
+        CancellationToken cancellationToken = default, string? path = null, bool members = false);
 
     Task<ImplementationsResponse> FindImplementationsAsync(
         string? project, string symbol, int max,
@@ -1747,14 +1778,14 @@ edit ones) also carry `notes?: string[]`, present only when a loaded project was
 [Compile Verification](#compile-verification)). The C# types are:
 
 - `SymbolSearchResponse` — `project`, `query`, `file`, `totalFound`, `truncated` (always present), `symbols: SymbolSummary[]` (each type gains `implementations?` when asked)
-- `SymbolInfoResponse` — `name`, `fullName`, `kind`, `signature`, and (omitted when empty/absent) `modifiers[]`, `baseTypes[]`, `interfaces[]`, `documentation`, `definitionFile`, `definitionLine`, `source` (no `accessibility` — it is inside `signature`)
+- `SymbolInfoResponse` — `name`, `fullName`, `kind`, `signature`, and (omitted when empty/absent) `modifiers[]`, `baseTypes[]`, `interfaces[]`, `documentation`, `definitionFile`, `definitionLine`, `members[]` (types), `source` (no `accessibility` — it is inside `signature`)
 - `SymbolAtPositionResponse` — `name`, `fullName`, `kind`, `signature`, `isDeclaration`, and (omitted when empty/absent) `containingType` (simple name), `documentation`, `definitionFile`, `definitionLine`
-- `ReferencesResponse` — `symbol`, `fullName`, `totalReferences`, `truncated` (always present), `references: ReferenceLocation[]` (`file`, `line`, `member?`, `snippet`)
+- `ReferencesResponse` — `symbol`, `fullName`, `totalReferences`, `truncated` (always present), `references: ReferenceLocation[]` (`file`, `line`, `member?`, `target?`, `snippet`), `implementations?[]`, `targets?: ReferenceTarget[]` (`name`, `signature`, `references`, `fromOtherTypes`)
 - `ImplementationsResponse` — `symbol`, `fullName`, `kind`, `totalFound`, `truncated` (always present), `implementations: SymbolSummary[]`
 - `CallGraphResponse` — `method`, `fullName`, `direction`, `depth`, `truncated` (always present), `callers?`, `callees?` of `CallGraphNode` (`fullName` with simple parameter-type names, `file`, `line`, `truncated?`, `children?`; no per-node `signature`)
 - `TypeHierarchyResponse` — `type`, `fullName`, `direction`, `baseTypes?`, `interfaces?`, `derivedTypes?` (all `SymbolSummary[]`), `derivedTypesTruncated?` (omitted when not truncated)
 - `EditMemberResponse` — `project`, `operation`, `target`, `changedFiles[]`, `patch`, `previewOnly`, `applied`, `notes[]`
-- `RenameSymbolResponse` — `project`, `symbol`, `newName`, `changedFiles[]`, `patch`, `previewOnly`, `applied`, `notes[]`
+- `RenameSymbolResponse` — `project`, `symbol`, `newName`, `changedFiles[]`, `patch`, `oldNameMentions[]`, `previewOnly`, `applied`, `notes[]`
 
 ## Error Handling
 

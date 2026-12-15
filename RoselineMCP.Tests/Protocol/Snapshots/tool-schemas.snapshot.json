@@ -224,6 +224,11 @@
         "description": "Maximum number of reference locations to return (default: 100)",
         "type": "integer"
       },
+      "members": {
+        "default": false,
+        "description": "For a type: search every member it declares instead of the type itself. Each row names its \u0060target\u0060 member, and \u0060targets\u0060 gives every member\u0027s signature with its reference counts, 0 included (default: false)",
+        "type": "boolean"
+      },
       "path": {
         "default": null,
         "description": "Only return references in files under this path prefix, relative to the solution directory, e.g. \u0027src/App/\u0027 to leave out tests. Optional.",
@@ -461,9 +466,17 @@
   },
   "search_symbols": {
     "properties": {
+      "derivedFrom": {
+        "default": null,
+        "description": "Only types that implement or derive from this type, directly or not \u2014 a name or full name, framework types included (e.g. \u0027IDisposable\u0027, \u0027System.IO.Stream\u0027). \u0027query\u0027 may then be omitted",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
       "file": {
         "default": null,
-        "description": "Optional file (name or path suffix) to restrict the search to, or to outline when \u0027query\u0027 is omitted",
+        "description": "Optional file (name or path suffix) to restrict the search to, or to outline when \u0027query\u0027 is omitted; a folder (e.g. \u0027src/Interfaces/\u0027) searches every file under it",
         "type": [
           "string",
           "null"

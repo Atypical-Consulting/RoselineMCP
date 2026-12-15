@@ -370,6 +370,17 @@ public class CodeEditServiceTests
     }
 
     [Fact]
+    public async Task RenameSymbol_Reports_The_Lines_Still_Holding_The_Old_Name()
+    {
+        var service = CreateService("Demo", ("Calc.cs",
+            "public class Calc\n{\n    // Add is documented here\n    public int Add(int a, int b) { return a + b; }\n}\npublic class AddTests { }"));
+
+        var result = await service.RenameSymbolAsync("Demo", "Calc.Add", "Sum", previewOnly: true, cancellationToken: CancellationToken.None);
+
+        result.OldNameMentions.ShouldBe(["Calc.cs:3: // Add is documented here", "Calc.cs:6: public class AddTests { }"]);
+    }
+
+    [Fact]
     public async Task RenameSymbol_Resolves_Symbol_In_Unreferenced_Sibling_Project()
     {
         // The anchor project (App) does not reference Lib — resolution must still find Lib's

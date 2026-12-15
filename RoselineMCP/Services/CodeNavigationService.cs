@@ -276,7 +276,7 @@ public class CodeNavigationService : ICodeNavigationService
     }
 
     /// <summary>Longest type whose full source <c>get_symbol_info</c> returns; beyond it, signatures only.</summary>
-    internal const int MaxTypeSourceLines = 80;
+    public const int MaxTypeSourceLines = 80;
 
     private static bool InheritsFrom(INamedTypeSymbol type, string name)
     {

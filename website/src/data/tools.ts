@@ -18,27 +18,27 @@ export const tools: Tool[] = [
   // ── Code navigation (read-only, token-efficient) ──
   {
     name: 'search_symbols', title: 'Search Symbols', group: 'Code navigation', kind: 'read',
-    summary: 'Find symbols by wildcard/substring name pattern, or outline a single file.',
-    params: 'project?, query?, file?, kinds?, max?, implementations?',
+    summary: 'Find symbols by wildcard/substring name pattern, outline a single file, or list the types deriving from a type.',
+    params: 'project?, query?, file?, kinds?, max?, implementations?, derivedFrom?',
     returns: 'resolvedPath, symbols[] (name, fullName, kind, signature, file, line — relative paths; outline mode gives name, kind, signature, line, containingType; implementations? per type — name, kind, file), totalFound, truncated, notes? (project never restored)',
   },
   {
     name: 'get_symbol_info', title: 'Get Symbol Info', group: 'Code navigation', kind: 'read',
     summary: 'A symbol’s kind, modifiers, signature, base types, interfaces, docs, and definition — the compact go-to-definition.',
     params: 'project?, symbol, includeSource?',
-    returns: 'resolvedPath, name, fullName, kind, signature, then (omitted when empty/absent) modifiers[], baseTypes[], interfaces[], documentation, definitionFile/Line, source, notes? (project never restored)',
+    returns: 'resolvedPath, name, fullName, kind, signature, then (omitted when empty/absent) modifiers[], baseTypes[], interfaces[], documentation, definitionFile/Line, members[] (a type’s member signatures), source (withheld for a type over 80 lines), notes? (project never restored)',
   },
   {
     name: 'find_references', title: 'Find References', group: 'Code navigation', kind: 'read',
     summary: 'Every reference (use site) of a symbol across the solution, as location, enclosing member + one-line snippet.',
-    params: 'project?, symbol, includeDefinition?, max?, path?',
-    returns: 'resolvedPath, references[] (file — relative, line, member?, snippet), totalReferences, truncated, notes? (project never restored)',
+    params: 'project?, symbol, includeDefinition?, max?, path?, members?',
+    returns: 'resolvedPath, references[] (file — relative, line, member?, target?, snippet), totalReferences, truncated, implementations?[] (declarations implementing/overriding the member), targets?[] (with members: name, signature, references, fromOtherTypes), notes? (project never restored)',
   },
   {
     name: 'find_implementations', title: 'Find Implementations', group: 'Code navigation', kind: 'read',
     summary: 'Implementations of an interface/member, overrides, or derived types of a class.',
     params: 'project?, symbol, max?',
-    returns: 'resolvedPath, implementations[] (symbol summaries), totalFound, truncated, notes? (project never restored)',
+    returns: 'resolvedPath, implementations[] (symbol summaries, in-source only), totalFound, truncated, notes? (project never restored)',
   },
   {
     name: 'get_call_graph', title: 'Get Call Graph', group: 'Code navigation', kind: 'read',
@@ -69,7 +69,7 @@ export const tools: Tool[] = [
     name: 'rename_symbol', title: 'Rename Symbol', group: 'Code editing', kind: 'write', confirms: true, progress: true, verifies: true,
     summary: 'Rename a symbol and update every reference across the solution (Roslyn rename). Preview by default, and refused if it would break a downstream project.',
     params: 'project?, symbol, newName, previewOnly?, allowIntroducedErrors?, max?',
-    returns: 'project, resolvedPath, symbol, newName, changedFiles[], patch, previewOnly, applied, verification?, notes[]',
+    returns: 'project, resolvedPath, symbol, newName, changedFiles[], patch, oldNameMentions[], previewOnly, applied, verification?, notes[]',
   },
   // ── Diagnostics & fixes ──
   {
