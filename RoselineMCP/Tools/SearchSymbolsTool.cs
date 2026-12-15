@@ -33,10 +33,10 @@ public static class SearchSymbolsTool
         string[]? kinds = null,
         [Description("Maximum number of symbols to return (default: 50)")]
         int max = 50,
-        [Description("If true, each returned type also lists the types implementing it (interface) or deriving from it (class) — maps many interfaces to their implementers in one call (default: false)")]
-        bool implementations = false,
         [Description("Project name, directory, .csproj, .sln, or .slnx path. Optional — if omitted, RoselineMCP auto-discovers the solution/project from its working directory.")]
         string? project = null,
+        [Description("If true, each returned type also lists the types implementing it (interface) or deriving from it (class) — maps many interfaces to their implementers in one call (default: false)")]
+        bool implementations = false,
         IOptions<RoselineMcpOptions>? options = null,
         ILoggerFactory? loggerFactory = null,
         McpServer? server = null,

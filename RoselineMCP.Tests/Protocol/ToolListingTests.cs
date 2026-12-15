@@ -103,7 +103,7 @@ public class ToolListingTests : McpProtocolTestBase
         // mutually-optional at the schema level, so nothing is strictly required.
         GetRequired(tool).ShouldBeEmpty();
         GetPropertyNames(tool).ShouldBe(
-            ["project", "query", "file", "kinds", "max"], ignoreOrder: true);
+            ["project", "query", "file", "kinds", "max", "implementations"], ignoreOrder: true);
     }
 
     [Fact]

@@ -190,6 +190,40 @@ public class CodeNavigationServiceTests
     }
 
     [Fact]
+    public async Task GetCallGraph_States_Truncated_Only_When_Max_Cut_The_Walk()
+    {
+        var service = CreateService("Demo", ("C.cs",
+            "public class C { void A() { } void B() { } void D() { } public void Root() { A(); B(); D(); System.Func<int> f = () => { A(); return 1; }; } }"));
+
+        var whole = await service.GetCallGraphAsync("Demo", "Root", "callees", 1, 50, CancellationToken.None);
+        var cut = await service.GetCallGraphAsync("Demo", "Root", "callees", 1, 2, CancellationToken.None);
+
+        whole.Truncated.ShouldBeFalse();
+        whole.Callees!.Select(n => n.FullName).ShouldBe(["C.A()", "C.B()", "C.D()"], ignoreOrder: true);
+        // A node at the depth limit is not expanded; that is not a truncation.
+        whole.Callees!.ShouldAllBe(n => !n.Truncated && n.Children == null);
+        cut.Truncated.ShouldBeTrue();
+        cut.Callees!.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task SearchSymbols_Implementations_Maps_Each_Type_To_Its_Implementers()
+    {
+        var service = CreateService("Demo", ("Repo.cs",
+            "public interface IRepo { } public interface IUnused { } public class SqlRepo : IRepo { } "
+            + "public class Host { private sealed class MemRepo : IRepo { } }"));
+
+        var plain = await service.SearchSymbolsAsync("Demo", "I*", null, ["interface"], 50, CancellationToken.None);
+        var mapped = await service.SearchSymbolsAsync("Demo", "I*", null, ["interface"], 50, CancellationToken.None, implementations: true);
+
+        plain.Symbols.ShouldAllBe(s => s.Implementations == null);
+        var repo = mapped.Symbols.Single(s => s.Name == "IRepo").Implementations!;
+        repo.Select(i => i.Name).ShouldBe(["MemRepo", "SqlRepo"]);
+        repo.ShouldAllBe(i => i.Kind == "class" && i.File!.EndsWith("Repo.cs"));
+        mapped.Symbols.Single(s => s.Name == "IUnused").Implementations.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task GetCallGraph_Rejects_NonMethod_Symbol()
     {
         var service = CreateService("Demo", ("A.cs", "public class A { }"));

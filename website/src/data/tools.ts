@@ -19,8 +19,8 @@ export const tools: Tool[] = [
   {
     name: 'search_symbols', title: 'Search Symbols', group: 'Code navigation', kind: 'read',
     summary: 'Find symbols by wildcard/substring name pattern, or outline a single file.',
-    params: 'project?, query?, file?, kinds?, max?',
-    returns: 'resolvedPath, symbols[] (name, fullName, kind, signature, file, line — relative paths; outline mode gives name, kind, signature, line, containingType), totalFound, truncated?, notes? (project never restored)',
+    params: 'project?, query?, file?, kinds?, max?, implementations?',
+    returns: 'resolvedPath, symbols[] (name, fullName, kind, signature, file, line — relative paths; outline mode gives name, kind, signature, line, containingType; implementations? per type — name, kind, file), totalFound, truncated, notes? (project never restored)',
   },
   {
     name: 'get_symbol_info', title: 'Get Symbol Info', group: 'Code navigation', kind: 'read',
@@ -32,19 +32,19 @@ export const tools: Tool[] = [
     name: 'find_references', title: 'Find References', group: 'Code navigation', kind: 'read',
     summary: 'Every reference (use site) of a symbol across the solution, as location, enclosing member + one-line snippet.',
     params: 'project?, symbol, includeDefinition?, max?, path?',
-    returns: 'resolvedPath, references[] (file — relative, line, member?, snippet), totalReferences, truncated?, notes? (project never restored)',
+    returns: 'resolvedPath, references[] (file — relative, line, member?, snippet), totalReferences, truncated, notes? (project never restored)',
   },
   {
     name: 'find_implementations', title: 'Find Implementations', group: 'Code navigation', kind: 'read',
     summary: 'Implementations of an interface/member, overrides, or derived types of a class.',
     params: 'project?, symbol, max?',
-    returns: 'resolvedPath, implementations[] (symbol summaries), totalFound, truncated?, notes? (project never restored)',
+    returns: 'resolvedPath, implementations[] (symbol summaries), totalFound, truncated, notes? (project never restored)',
   },
   {
     name: 'get_call_graph', title: 'Get Call Graph', group: 'Code navigation', kind: 'read',
     summary: 'A depth-bounded caller and/or callee graph for a method, with cycle detection.',
     params: 'project?, method, direction?, depth?, max?',
-    returns: 'resolvedPath, callers?/callees? trees (fullName with simple param-type names, file — relative, line, truncated?, children), notes? (project never restored)',
+    returns: 'resolvedPath, callers?/callees? trees (fullName with simple param-type names, file? — relative, line?, truncated? on a cycle, children?), truncated, notes? (project never restored)',
   },
   {
     name: 'get_type_hierarchy', title: 'Get Type Hierarchy', group: 'Code navigation', kind: 'read',

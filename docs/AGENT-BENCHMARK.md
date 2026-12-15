@@ -168,37 +168,58 @@ The server now sets it on the four navigation entry points. This measures *adopt
 grep-friendly task every arm gave the same correct answer and plain `grep` stayed cheaper (about
 70k input tokens against about 110k), so being called is necessary, not sufficient.
 
-### What the tool returns decides the bill (three tasks, n = 3–5)
+### What the tool returns decides the bill (seven tasks, n = 3)
 
-Once the tools are called, cost is turns × context. Three read-only tasks on this repo, each with a
+Once the tools are called, cost is turns × context. Seven read-only tasks on this repo, each with a
 ground-truth answer graded by set equality, Sonnet 5.5, MCP merely available. Mean input tokens
-(regular + cache) per session; every session in every cell answered correctly.
+(regular + cache) per session. Five tasks were used to iterate; two were held out.
 
-| Task | `grep` only | 4.3.1 + #328/#329 | + `member` and `path` |
+| Task | `grep` only | before | after |
 |---|--:|--:|--:|
-| Callers of `IProjectLoader.LoadAsync` (dev) | 75,160 | 89,578 | **49,222** |
-| Methods declared in `ProjectLoader.cs` (dev) | 69,704 | 48,359 | 54,308 ¹ |
-| Callers of `SymbolResolver.ResolveOrThrowAsync` (held out, run once) | 62,245 | 75,045 | **47,722** |
+| d1 — callers of `IProjectLoader.LoadAsync` | 75,160 | 89,578 | **49,543** |
+| d2 — methods declared in `ProjectLoader.cs` | 69,704 | 58,500 ¹ | 58,258 ² |
+| d3 — each interface in `Interfaces/` → implementing classes | 85,581 ³ | 86,697 ³ | **50,088** |
+| d4 — exception types thrown by one method body | 70,245 | 48,389 | 48,791 |
+| d5 — direct callees of one method | 81,921 | 69,160 | **47,431** |
+| t1 — callers of `SymbolResolver.ResolveOrThrowAsync` (held out) | 61,486 | 73,596 | **48,117** |
+| t2 — exception types thrown by another method body (held out) | 63,372 | 47,256 | 47,954 |
 
-¹ Same code path as the column to its left; four sessions at ~49k and one at 75.5k that re-read the
-end of the file with `sed` to check the outline was complete.
+"Before" is 4.3.1 plus the dedup and always-load fixes; for d3–d5 it also includes `member`/`path`,
+which those tasks do not exercise. ¹ n = 14. ² n = 3, one session re-read the file with `sed`; over
+13 sessions with the completeness flag the rate is 1 in 13 against 5 in 14 before. ³ Wrong answers:
+3 of 3 `grep` sessions and 1 of 3 "before" sessions missed a nested private class. Every other
+session in the table answered correctly, and so did all "after" sessions.
 
-Two changes to `find_references` produced the third column:
+Every change that moved a number removed a **turn**, and each for the same reason — the result made
+the agent go back for something:
 
-1. **Each row names its enclosing `Type.Member`.** "Which methods call X" used to need a second
-   call (`get_call_graph`, or `search_symbols` twice) to turn lines into methods; an extra call is
-   an extra turn, and a turn re-reads the whole context. 3 turns became 2.
-2. **A `path` prefix filter.** The agent passed `path: "RoselineMCP/"` unprompted in every session;
-   the result shrank from about 15k to 5k characters because test and benchmark rows were never
-   serialized.
+1. **`find_references` names the enclosing `Type.Member` of each row.** "Which methods call X"
+   needed a second call to turn lines into methods (d1, t1: 3 turns → 2).
+2. **`find_references` takes a `path` prefix.** The agent passed `path: "RoselineMCP/"` unprompted;
+   test and benchmark rows were never serialized (15k → 5k characters).
+3. **`search_symbols` takes `implementations: true`.** Mapping sixteen interfaces to implementers
+   was sixteen `find_implementations` calls, so the agent grepped instead. Returning names alone
+   still cost a follow-up call to check each implementer's kind and project (75.6k); with `kind` and
+   `file` per implementer it is one call (d3).
+4. **`truncated` is always stated, `false` included.** An omitted flag reads as *unknown*. On
+   `get_call_graph` the agent re-read the method to check the callee list was whole (d5: 8 of 9
+   sessions, then 1 of 9 once the flag and the coverage of "callees" were stated); on a file
+   outline it re-read the end of the file (d2). The call graph also stopped marking every
+   depth-limit node `truncated: true`, and now sets the top-level flag when `max` cuts the walk —
+   previously a silent truncation.
 
-What did *not* help: dropping `outputSchema` (Claude Code does not forward it — first-turn context
-was 23,160 tokens with and without). The fixed cost of the MCP is about 3.5k tokens per turn (19.7k
-without it), of which about 2.4k is the four always-loaded schemas.
+How the cause of (4) was found is worth keeping: asking the agent to explain itself *in the task
+prompt* changed its behaviour (one call, three sessions of three). **Resuming the finished session**
+and asking afterwards did not, and it named the missing guarantee.
 
-Limits: one solution of three projects, one model, tasks written by the author of the change. The
-held-out task shares its shape with a dev task, so it guards against overfitting to one symbol, not
-to one kind of question.
+What did *not* help: dropping `outputSchema` (Claude Code does not forward it — 23,160 first-turn
+tokens either way); putting the root method's signature and location in the call-graph response,
+advertised or not (the second call was never about identity). The fixed cost of the MCP is about
+3.5k tokens per turn (19.7k without it), of which about 2.4k is the four always-loaded schemas.
+
+Limits: one solution of three projects, one model, tasks written by the author of the changes,
+n = 3 per cell unless noted. t1 was also used as the held-out check of an earlier round, so only t2
+is a strictly fresh task — and t2 exercises none of the new code.
 
 ## Does the compile gate change *quality*? (pre-registered; run once, inconclusive)
 

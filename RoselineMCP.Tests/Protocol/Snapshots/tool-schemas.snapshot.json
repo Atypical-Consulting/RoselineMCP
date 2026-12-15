@@ -469,6 +469,11 @@
           "null"
         ]
       },
+      "implementations": {
+        "default": false,
+        "description": "If true, each returned type also lists the types implementing it (interface) or deriving from it (class) \u2014 maps many interfaces to their implementers in one call (default: false)",
+        "type": "boolean"
+      },
       "kinds": {
         "default": null,
         "description": "Optional kind filter, e.g. [\u0027class\u0027,\u0027interface\u0027,\u0027method\u0027,\u0027property\u0027,\u0027field\u0027,\u0027enum\u0027]; also accepts \u0027type\u0027 and \u0027member\u0027",

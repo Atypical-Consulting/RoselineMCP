@@ -861,6 +861,7 @@ Find symbols by name pattern, or outline a single file. **Read-only.**
   file?: string;      // Restrict to a file (name or path suffix); outlines it when `query` is omitted
   kinds?: string[];   // Filter, e.g. ["class","interface","method","property","field","enum"]; also "type"/"member"
   max?: number;       // Maximum symbols (default: 50)
+  implementations?: boolean; // Also list each returned type's implementers/derived types (default: false)
 }
 ```
 
@@ -875,7 +876,7 @@ At least one of `query` or `file` is required (otherwise `ValidationError`).
   query: string | null;
   file: string | null;
   totalFound: number;    // Count before `max` was applied
-  truncated?: boolean;   // Present (and `true`) only when the list was capped; omitted when not truncated
+  truncated: boolean;    // Always present: `false` states the list is whole, `true` that `max` cut it
   symbols: Array<{
     name: string;
     fullName: string;
@@ -893,8 +894,14 @@ projection** — `name`, `kind`, `signature`, `line`, and `containingType` (the 
 type name) — omitting the per-symbol `file` (it is on the response) and `fullName` (reconstructable
 from `containingType` + `name`). Solution-wide search returns the shape above, which no longer emits
 `accessibility` (already inside `signature`) or `containingType` (already the prefix of `fullName`).
-Null fields are omitted from the JSON throughout, and `truncated` is omitted when the list was not
-capped.
+Null fields are omitted from the JSON throughout. `truncated` is the exception to "omit the default":
+it is always present, because an absent flag reads as *unknown* and an agent that cannot tell whether
+a list is whole re-reads the source to check (measured: 5 of 14 file-outline sessions did, 0 of 10
+once `truncated: false` was stated).
+
+With `implementations: true`, each returned **type** also carries `implementations: Array<{ name, kind,
+file }>` — the source types implementing it (interface) or deriving from it (class). One call then
+maps many interfaces to their implementers; empty array when there are none.
 
 ### GetSymbolInfo
 
@@ -958,7 +965,7 @@ Every use site of a symbol across the solution. **Read-only.**
   symbol: string;
   fullName: string;
   totalReferences: number;   // Count before `max`; a use site in a multi-targeted project counts once, not once per target framework. Counted after `path`
-  truncated?: boolean;       // Present (and `true`) only when capped; omitted when not truncated
+  truncated: boolean;        // Always present: `false` states the list is whole, `true` that `max` cut it
   references: Array<{
     file: string;    // Relative to resolvedPath's directory, forward slashes
     line: number;    // 1-based
@@ -993,7 +1000,7 @@ of a class. **Read-only.**
   fullName: string;
   kind: string;
   totalFound: number;
-  truncated?: boolean;              // Present (and `true`) only when capped; omitted when not truncated
+  truncated: boolean;               // Always present: `false` states the list is whole, `true` that `max` cut it
   implementations: SymbolSummary[]; // Same shape as SearchSymbols' solution-wide `symbols`
   notes?: string[];      // Only when a loaded project was never restored (see Compile Verification)
 }
@@ -1025,7 +1032,10 @@ A depth-bounded caller and/or callee graph for a method, with cycle detection. *
   direction: string;
   depth: number;
   callers?: CallGraphNode[]; // Present for "callers"/"both"
-  callees?: CallGraphNode[]; // Present for "callees"/"both"
+  callees?: CallGraphNode[]; // Present for "callees"/"both". Every invocation and `new T(...)` in the body,
+                             // lambdas and local functions included; property accesses, method-group
+                             // references and target-typed `new()` are not listed
+  truncated: boolean;        // Always present: `false` states the lists are whole, `true` that `max` cut the walk
   notes?: string[];      // Only when a loaded project was never restored (see Compile Verification)
 }
 
@@ -1034,9 +1044,10 @@ A depth-bounded caller and/or callee graph for a method, with cycle detection. *
   fullName: string;            // Parameter-qualified, with parameter TYPES as simple names
                                // (e.g. "RoselineMCP.Services.Foo.Bar(string, CancellationToken)"),
                                // so overloads stay distinct. Call get_symbol_info for the full signature.
-  file: string | null;         // Relative to resolvedPath's directory, forward slashes
-  line: number | null;
-  truncated?: boolean;         // Present (and `true`) only when a cycle or depth/budget stopped expansion; omitted otherwise
+  file?: string;               // Relative to resolvedPath's directory, forward slashes. Absent = framework/library code
+  line?: number;
+  truncated?: boolean;         // Present (and `true`) only on a cycle — the node was already on this path. A node at
+                               // the depth limit is not truncated: it simply has no `children`
   children?: CallGraphNode[];  // Next level, when expanded
 }
 ```
@@ -1735,12 +1746,12 @@ the [MCP Tools](#mcp-tools) sections above. The seven navigation responses below
 edit ones) also carry `notes?: string[]`, present only when a loaded project was never restored (see
 [Compile Verification](#compile-verification)). The C# types are:
 
-- `SymbolSearchResponse` — `project`, `query`, `file`, `totalFound`, `truncated?` (omitted when not capped), `symbols: SymbolSummary[]`
+- `SymbolSearchResponse` — `project`, `query`, `file`, `totalFound`, `truncated` (always present), `symbols: SymbolSummary[]` (each type gains `implementations?` when asked)
 - `SymbolInfoResponse` — `name`, `fullName`, `kind`, `signature`, and (omitted when empty/absent) `modifiers[]`, `baseTypes[]`, `interfaces[]`, `documentation`, `definitionFile`, `definitionLine`, `source` (no `accessibility` — it is inside `signature`)
 - `SymbolAtPositionResponse` — `name`, `fullName`, `kind`, `signature`, `isDeclaration`, and (omitted when empty/absent) `containingType` (simple name), `documentation`, `definitionFile`, `definitionLine`
-- `ReferencesResponse` — `symbol`, `fullName`, `totalReferences`, `truncated?` (omitted when not capped), `references: ReferenceLocation[]` (`file`, `line`, `member?`, `snippet`)
-- `ImplementationsResponse` — `symbol`, `fullName`, `kind`, `totalFound`, `truncated?` (omitted when not capped), `implementations: SymbolSummary[]`
-- `CallGraphResponse` — `method`, `fullName`, `direction`, `depth`, `callers?`, `callees?` of `CallGraphNode` (`fullName` with simple parameter-type names, `file`, `line`, `truncated?`, `children?`; no per-node `signature`)
+- `ReferencesResponse` — `symbol`, `fullName`, `totalReferences`, `truncated` (always present), `references: ReferenceLocation[]` (`file`, `line`, `member?`, `snippet`)
+- `ImplementationsResponse` — `symbol`, `fullName`, `kind`, `totalFound`, `truncated` (always present), `implementations: SymbolSummary[]`
+- `CallGraphResponse` — `method`, `fullName`, `direction`, `depth`, `truncated` (always present), `callers?`, `callees?` of `CallGraphNode` (`fullName` with simple parameter-type names, `file`, `line`, `truncated?`, `children?`; no per-node `signature`)
 - `TypeHierarchyResponse` — `type`, `fullName`, `direction`, `baseTypes?`, `interfaces?`, `derivedTypes?` (all `SymbolSummary[]`), `derivedTypesTruncated?` (omitted when not truncated)
 - `EditMemberResponse` — `project`, `operation`, `target`, `changedFiles[]`, `patch`, `previewOnly`, `applied`, `notes[]`
 - `RenameSymbolResponse` — `project`, `symbol`, `newName`, `changedFiles[]`, `patch`, `previewOnly`, `applied`, `notes[]`

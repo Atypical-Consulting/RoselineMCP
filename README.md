@@ -507,11 +507,12 @@ searchSymbols({
   query: "*Service",             // Substring, or wildcard with * and ? — omit to outline a file
   file: "UserService.cs",        // Optional: restrict to one file, or outline it when query omitted
   kinds: ["class", "method"],    // Optional: filter by kind (also accepts "type" / "member")
-  max: 50                        // Optional (default: 50)
+  max: 50,                       // Optional (default: 50)
+  implementations: true          // Optional: each returned type also lists its implementers (name, kind, file)
 })
 ```
 
-**Returns:** `symbols` (name, fullName, kind, signature, file, line — `file` is relative to `resolvedPath`'s directory; the single-file outline instead returns name, kind, signature, line, containingType), `totalFound`, `truncated` (omitted when not capped). Also `notes` when a project was never restored.
+**Returns:** `symbols` (name, fullName, kind, signature, file, line — `file` is relative to `resolvedPath`'s directory; the single-file outline instead returns name, kind, signature, line, containingType), `totalFound`, `truncated` (always present; `false` = the list is whole). Also `notes` when a project was never restored.
 
 #### 6. GetSymbolInfo
 
@@ -535,7 +536,7 @@ Every use site of a symbol across the solution, as location, enclosing member + 
 findReferences({ project: "MyApp.Core", symbol: "GetUser", includeDefinition: false, max: 100, path: "src/MyApp.Core/" })
 ```
 
-**Returns:** `references` (file — relative to `resolvedPath`'s directory, line, `member` — enclosing `Type.Member`, snippet), `totalReferences`, `truncated` (omitted when not capped). Also `notes` when a project was never restored.
+**Returns:** `references` (file — relative to `resolvedPath`'s directory, line, `member` — enclosing `Type.Member`, snippet), `totalReferences`, `truncated` (always present; `false` = the list is whole). Also `notes` when a project was never restored.
 
 #### 8. FindImplementations
 
@@ -561,7 +562,7 @@ getCallGraph({
 })
 ```
 
-**Returns:** `callers`/`callees` trees of nodes (fullName with simple parameter-type names, file — relative to `resolvedPath`'s directory, line, truncated, children). Call GetSymbolInfo for a node's full signature. Also `notes` when a project was never restored.
+**Returns:** `callers`/`callees` trees of nodes (fullName with simple parameter-type names, file — relative to `resolvedPath`'s directory, absent for framework code — line, children; a node's `truncated` marks a cycle), plus a top-level `truncated` that is `false` when the lists are whole. Call GetSymbolInfo for a node's full signature. Also `notes` when a project was never restored.
 
 #### 10. GetTypeHierarchy
 
