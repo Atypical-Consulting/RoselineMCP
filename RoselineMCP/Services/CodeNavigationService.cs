@@ -256,6 +256,9 @@ public class CodeNavigationService : ICodeNavigationService
         }
     }
 
+    /// <summary>Longest type whose full source <c>get_symbol_info</c> returns; beyond it, signatures only.</summary>
+    internal const int MaxTypeSourceLines = 80;
+
     private static bool InheritsFrom(INamedTypeSymbol type, string name)
     {
         bool Is(INamedTypeSymbol t) => t.Name == name || t.ToDisplayString(SymbolResolver.FullNameFormat) == name;
@@ -313,6 +316,15 @@ public class CodeNavigationService : ICodeNavigationService
 
                 response.BaseTypes = baseTypes.Count > 0 ? baseTypes : null;
                 response.Interfaces = interfaces.Count > 0 ? interfaces : null;
+
+                // A type's members are what a caller asks a type for (its constructor's parameters,
+                // its public surface); without them the next step was a file read or a grep.
+                var members = namedType.GetMembers()
+                    .Where(m => !m.IsImplicitlyDeclared && m is not IMethodSymbol { AssociatedSymbol: not null } && m.Locations.Any(l => l.IsInSource))
+                    .OrderBy(m => SymbolResolver.LocationOf(m).Line ?? int.MaxValue)
+                    .Select(m => m.ToDisplayString(SymbolResolver.SignatureFormat))
+                    .ToList();
+                response.Members = members.Count > 0 ? members : null;
             }
 
             if (includeSource)
@@ -320,7 +332,19 @@ public class CodeNavigationService : ICodeNavigationService
                 var syntaxRef = resolved.DeclaringSyntaxReferences.FirstOrDefault();
                 if (syntaxRef != null)
                 {
-                    response.Source = (await syntaxRef.GetSyntaxAsync(cancellationToken)).ToString();
+                    var source = (await syntaxRef.GetSyntaxAsync(cancellationToken)).ToString();
+                    var lines = source.AsSpan().Count('\n') + 1;
+                    if (resolved is INamedTypeSymbol && lines > MaxTypeSourceLines)
+                    {
+                        // A whole service class is thousands of tokens the caller rarely wants;
+                        // the signatures answer most questions and name what to ask for next.
+                        (response.Notes ??= []).Add(
+                            $"source omitted: the type spans {lines} lines (limit {MaxTypeSourceLines}). members[] lists every signature; pass 'Type.Member' as symbol to read one body.");
+                    }
+                    else
+                    {
+                        response.Source = source;
+                    }
                 }
             }
 
