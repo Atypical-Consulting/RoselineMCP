@@ -70,8 +70,14 @@ public class CodeNavigationService : ICodeNavigationService
         string[]? kinds,
         int max,
         CancellationToken cancellationToken = default,
-        bool implementations = false)
+        bool implementations = false,
+        string? derivedFrom = null)
     {
+        if (!string.IsNullOrWhiteSpace(derivedFrom) && string.IsNullOrWhiteSpace(query) && string.IsNullOrWhiteSpace(file))
+        {
+            query = "*";
+        }
+
         if (string.IsNullOrWhiteSpace(query) && string.IsNullOrWhiteSpace(file))
         {
             throw new ArgumentException("Provide a 'query' pattern to search symbols, or a 'file' to outline.");
@@ -87,6 +93,13 @@ public class CodeNavigationService : ICodeNavigationService
                 : await SearchSolutionAsync(loaded.Solution, loaded.Project, query!, cancellationToken);
 
             var filtered = symbols.Where(s => MatchesKinds(s, kindFilter)).ToList();
+
+            if (!string.IsNullOrWhiteSpace(derivedFrom))
+            {
+                // Matched by name against each type's own base chain and interfaces, so a framework
+                // type (System.IDisposable, Stream) works without being a symbol of this solution.
+                filtered = filtered.Where(s => s is INamedTypeSymbol t && InheritsFrom(t, derivedFrom.Trim())).ToList();
+            }
 
             var ordered = filtered
                 .OrderBy(s => SymbolResolver.LocationOf(s).Line ?? int.MaxValue)
@@ -241,6 +254,17 @@ public class CodeNavigationService : ICodeNavigationService
                 if (declared != null) yield return declared;
                 break;
         }
+    }
+
+    private static bool InheritsFrom(INamedTypeSymbol type, string name)
+    {
+        bool Is(INamedTypeSymbol t) => t.Name == name || t.ToDisplayString(SymbolResolver.FullNameFormat) == name;
+        for (var b = type.BaseType; b != null; b = b.BaseType)
+        {
+            if (Is(b)) return true;
+        }
+
+        return type.AllInterfaces.Any(Is);
     }
 
     /// <inheritdoc/>
@@ -663,7 +687,10 @@ public class CodeNavigationService : ICodeNavigationService
                     $"find_implementations expects an interface, class, or member symbol, but '{symbol}' is a {SymbolResolver.KindOf(resolved)}.");
             }
 
+            // In-source only: for a framework interface (IDisposable) SymbolFinder also returns every
+            // implementer in every referenced assembly - 756 rows here, 8 of them the caller's.
             var ordered = results
+                .Where(s => s.Locations.Any(l => l.IsInSource))
                 .Distinct(SymbolEqualityComparer.Default)
                 .Cast<ISymbol>()
                 .OrderBy(s => s.ToDisplayString(SymbolResolver.FullNameFormat), StringComparer.Ordinal)
