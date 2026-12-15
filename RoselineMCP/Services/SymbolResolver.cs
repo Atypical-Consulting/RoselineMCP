@@ -243,7 +243,16 @@ internal static class SymbolResolver
 
         // A constructor query that matched no constructor answers nothing, never the type that the
         // simple-name fallback would otherwise hand back (#305).
-        return constructorType != null ? new List<ISymbol>() : candidates;
+        if (constructorType != null)
+        {
+            return new List<ISymbol>();
+        }
+
+        // "Color Color": a bare name shared by one type and by members (typically a property named
+        // after its type) means the type. A member is reachable as Owner.Name; the type has no
+        // shorter spelling, and refusing the call cost every caller a round trip.
+        var types = candidates.OfType<INamedTypeSymbol>().ToList();
+        return types.Count == 1 && candidates.Count > 1 && !query.Contains('.') ? new List<ISymbol> { types[0] } : candidates;
     }
 
     /// <summary>
