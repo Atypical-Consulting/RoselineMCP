@@ -19,32 +19,26 @@ internal static class RoselineToolGuidance
 
     public const string Instructions =
         """
-        RoselineMCP gives you Roslyn-powered, token-efficient navigation of a C# solution. When a task
-        involves understanding EXISTING C# code, prefer these tools over reading whole files or grepping —
-        they return only the structure you need and cost far fewer tokens, especially on large files:
+        RoselineMCP answers questions about C# code from the compiler's own model. RULE: on a `.cs` file,
+        never start with grep/rg/sed/awk/cat or Read — not even for a name you already know or a line you
+        were given. A text match still leaves you working out the enclosing method, filtering comments and
+        checking overloads by hand; these tools return that already, in one call:
 
-        - Locate a type/method/property, or see a file's shape → `search_symbols` (instead of opening the file).
-        - Understand one symbol — signature, docs, base types/interfaces, definition → `get_symbol_info`
-          (use `includeSource: true` to read its body instead of Read).
-        - Find where a symbol is used, and by which method → `find_references` (each row names its enclosing member). Who implements/overrides it → `find_implementations`.
-          Who calls a method (and what it calls) → `get_call_graph`. A type's base/derived tree → `get_type_hierarchy`.
-        - Have a file:line (from a diagnostic, stack trace, grep, or find_references) and need the symbol
-          there → `get_symbol_at_position` (instead of opening the file to guess a name).
-        - Change code → `edit_member` / `rename_symbol` (surgical diffs) instead of rewriting whole files.
+        - You know a name (type, method, exception, constant) and want where it is used, thrown, created
+          or called, and from which method → `find_references` (each row names its enclosing `Type.Member`).
+        - You know a word or a concept but not the exact name → `search_symbols` with `*word*`.
+        - You were given a file, or a file:line (stack trace, diagnostic) → `search_symbols` with `file`
+          lists its members with their line ranges; `get_symbol_at_position` names the symbol on a line.
+        - You want to read a method or see a type's members → `get_symbol_info` (`includeSource: true`
+          returns the body, so there is nothing left to Read).
+        - Callers/callees → `get_call_graph`. Implementers → `search_symbols` with `derivedFrom`, or
+          `find_implementations`. Base/derived tree → `get_type_hierarchy`.
+        - "Does it compile?" → `check_compilation`, not `dotnet build`.
+        - Changing C# code, even one line → read the member with `get_symbol_info`, write it back with
+          `edit_member` (compile-verified before it touches disk), or `rename_symbol` — not Edit.
 
-        Reserve `Read`/`Grep` for non-C# files, or when you need the exact full text of a specific member
-        (`get_symbol_info` with `includeSource: true` covers that too). Most tools take an optional `project`
-        (a project name, directory, or `.csproj`/`.sln` path); omit it and the solution/project is
-        auto-discovered from the **server's** working directory — check `resolvedPath` if you work in a worktree.
-
-        When you change C# code:
-        - In a git worktree or any second checkout, pass the absolute `.sln`/`.csproj` path as `project`.
-          Without it the server resolves its own checkout, and a write there is refused.
-        - `edit_member`, `rename_symbol` and `apply_fixes` compile the change in memory before writing and
-          refuse it if it adds compiler errors. They only preview until you pass `previewOnly: false`.
-          A write that returns `applied: true` with `scopeComplete: true` needs no `dotnet build` after it.
-        - In `verification`, `introduced` errors are yours (the write was refused); `preexisting` ones
-          were already there, so leave them alone. After edits made with other tools, run
-          `check_compilation` instead of `dotnet build`.
+        Grep and Read are for non-C# files only. Most tools take an optional `project` (a project name,
+        directory, or `.csproj`/`.sln` path); omit it and the solution/project is auto-discovered from the
+        **server's** working directory — check `resolvedPath` if you work in a worktree.
         """;
 }
