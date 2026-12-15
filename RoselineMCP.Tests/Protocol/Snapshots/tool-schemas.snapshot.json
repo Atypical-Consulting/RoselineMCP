@@ -476,7 +476,7 @@
       },
       "file": {
         "default": null,
-        "description": "Optional file (name or path suffix) to restrict the search to, or to outline when \u0027query\u0027 is omitted; a folder (e.g. \u0027src/Interfaces/\u0027) searches every file under it",
+        "description": "Optional file (name or path suffix) to restrict the search to, or to outline when \u0027query\u0027 is omitted; a folder (e.g. \u0027src/Interfaces/\u0027) searches every file under it; \u0027File.cs:203\u0027 (a stack frame) returns the member enclosing that line plus \u0060line\u0060: its text and the members it references",
         "type": [
           "string",
           "null"
@@ -517,6 +517,14 @@
       "query": {
         "default": null,
         "description": "Name pattern to match (substring, or wildcard with * and ?, e.g. \u0027*Service\u0027 or \u0027Get*\u0027). Omit to outline a single file via the \u0027file\u0027 parameter.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "text": {
+        "default": null,
+        "description": "Search string literals and comments for this text instead of symbol names (whole word, case-insensitive) \u2014 rows come back as \u0060file:line: text\u0060 in textMentions, each with its full line. It scans every .cs file of the solution, so it finds exactly what grep finds in strings and comments: do not run grep alongside. \u0027file\u0027 may narrow it to a file or folder prefix",
         "type": [
           "string",
           "null"
