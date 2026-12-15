@@ -34,10 +34,12 @@ public class CallGraphResponse
 
     /// <summary>Methods that call the root method (present when direction is <c>callers</c> or <c>both</c>).</summary>
     [JsonPropertyName("callers")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<CallGraphNode>? Callers { get; set; }
 
     /// <summary>Methods called by the root method (present when direction is <c>callees</c> or <c>both</c>).</summary>
     [JsonPropertyName("callees")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<CallGraphNode>? Callees { get; set; }
 
     /// <summary>
@@ -63,15 +65,17 @@ public class CallGraphNode
 
     /// <summary>Source path (relative to <c>resolvedPath</c>'s directory) declaring the method, or <c>null</c> for metadata-only methods.</summary>
     [JsonPropertyName("file")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? File { get; set; }
 
     /// <summary>1-based declaration line of the method, or <c>null</c> for metadata-only methods.</summary>
     [JsonPropertyName("line")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Line { get; set; }
 
     /// <summary>
-    /// <c>true</c> when this node was reached again along the current path (a cycle) or the depth
-    /// limit stopped further expansion, so <see cref="Children"/> is intentionally omitted.
+    /// <c>true</c> when this node was reached again along the current path (a cycle), so
+    /// <see cref="Children"/> is omitted. A node at the depth limit is not truncated: it just has no children.
     /// </summary>
     [JsonPropertyName("truncated")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -79,5 +83,6 @@ public class CallGraphNode
 
     /// <summary>The next level of callers/callees, or <c>null</c> when this node was not expanded.</summary>
     [JsonPropertyName("children")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<CallGraphNode>? Children { get; set; }
 }

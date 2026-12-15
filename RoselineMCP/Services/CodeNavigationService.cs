@@ -765,10 +765,8 @@ public class CodeNavigationService : ICodeNavigationService
                 node.Children = await BuildCallersAsync(callingMethod, solution, depth - 1, path, budget, cancellationToken);
                 path.Remove(key);
             }
-            else
-            {
-                node.Truncated = true;
-            }
+            // At the depth limit the node is simply not expanded: `children` is absent. `truncated`
+            // is kept for a cycle, where an edge really was cut.
 
             nodes.Add(node);
         }
@@ -800,10 +798,8 @@ public class CodeNavigationService : ICodeNavigationService
                 node.Children = await BuildCalleesAsync(callee, solution, depth - 1, path, budget, cancellationToken);
                 path.Remove(key);
             }
-            else
-            {
-                node.Truncated = true;
-            }
+            // At the depth limit the node is simply not expanded: `children` is absent. `truncated`
+            // is kept for a cycle, where an edge really was cut.
 
             nodes.Add(node);
         }
