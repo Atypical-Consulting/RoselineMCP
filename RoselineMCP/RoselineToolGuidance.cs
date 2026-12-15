@@ -37,8 +37,10 @@ internal static class RoselineToolGuidance
         - Callers/callees → `get_call_graph`. Implementers → `search_symbols` with `derivedFrom`, or
           `find_implementations`. Base/derived tree → `get_type_hierarchy`.
         - "Does it compile?" → `check_compilation`, not `dotnet build`.
-        - Changing C# code, even one line → read the member with `get_symbol_info`, write it back with
-          `edit_member` (compile-verified before it touches disk), or `rename_symbol` — not Edit.
+        - Changing C# code, even one line or one added member → `edit_member` (replace, add or delete a
+          member; compile-verified before it touches disk) or `rename_symbol` — not Read + Edit. They are
+          deferred: load both with one ToolSearch before the first change. `get_symbol_info` gives the
+          member to rewrite; `add` needs only the type's name.
 
         Grep and Read are for non-C# files only. Most tools take an optional `project` (a project name,
         directory, or `.csproj`/`.sln` path); omit it and the solution/project is auto-discovered from the
