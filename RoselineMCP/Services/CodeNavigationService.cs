@@ -90,6 +90,15 @@ public class CodeNavigationService : ICodeNavigationService
             var kindFilter = NormalizeKinds(kinds);
 
             var requestedFile = file;
+            // "GuardService.cs:203" (or a stack trace's ":line 203"): the member enclosing that line.
+            int? atLine = null;
+            var position = file == null ? null : System.Text.RegularExpressions.Regex.Match(file.Trim(), @"^(.+\.cs):(?:line )?(\d+)$");
+            if (position is { Success: true })
+            {
+                file = position.Groups[1].Value;
+                atLine = int.Parse(position.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
+            }
+
             // A folder ("src/Interfaces/") is a scope, not a file to outline: search under it.
             var folder = file != null && (file.EndsWith('/') || file.EndsWith('\\') || (file.Contains('/') && Path.GetExtension(file).Length == 0))
                 ? file.Replace('\\', '/').TrimStart('.', '/').TrimEnd('/') + "/"
@@ -110,6 +119,15 @@ public class CodeNavigationService : ICodeNavigationService
                     .Where(s => SymbolResolver.Relativize(SymbolResolver.LocationOf(s).File, loaded.BaseDirectory)
                         ?.StartsWith(folder, StringComparison.OrdinalIgnoreCase) == true)
                     .ToList();
+            }
+
+            if (atLine is { } wanted)
+            {
+                symbols = symbols.Where(s => s.DeclaringSyntaxReferences.Any(r =>
+                {
+                    var span = r.SyntaxTree.GetLineSpan(r.Span);
+                    return span.StartLinePosition.Line + 1 <= wanted && wanted <= span.EndLinePosition.Line + 1;
+                })).ToList();
             }
 
             var filtered = symbols.Where(s => MatchesKinds(s, kindFilter)).ToList();
@@ -163,6 +181,7 @@ public class CodeNavigationService : ICodeNavigationService
                 Notes = await RestoreState.DescribeAsync(loaded.Solution, cancellationToken),
                 Query = query,
                 File = requestedFile,
+                Line = atLine is { } n ? await DescribeLineAsync(loaded.Solution, loaded.Project, file!, n, cancellationToken) : null,
                 TotalFound = ordered.Count,
                 Truncated = ordered.Count > capped.Count,
                 Symbols = capped
@@ -219,6 +238,36 @@ public class CodeNavigationService : ICodeNavigationService
         const int maxLength = 200;
         var shown = workspaceFailures.Take(3).Select(m => m.Length <= maxLength ? m : m[..maxLength] + "…");
         return $"{message} (the workspace reported {workspaceFailures.Count} load failure(s): {string.Join(" | ", shown)})";
+    }
+
+    /// <summary>
+    /// What a stack frame's line says: its text and the members and types it references — the
+    /// answer a caller otherwise opens the file for.
+    /// </summary>
+    private static async Task<LineInfo?> DescribeLineAsync(Solution solution, Project anchor, string file, int line, CancellationToken cancellationToken)
+    {
+        var document = FindDocument(solution, anchor, file);
+        if (document == null) return null;
+        var text = await document.GetTextAsync(cancellationToken);
+        if (line < 1 || line > text.Lines.Count)
+        {
+            throw new ArgumentException($"Line {line} is out of range for '{file}' — the file has {text.Lines.Count} lines.");
+        }
+
+        var textLine = text.Lines[line - 1];
+        var model = await document.GetSemanticModelAsync(cancellationToken);
+        var root = await document.GetSyntaxRootAsync(cancellationToken);
+        var references = model == null || root == null
+            ? new List<string>()
+            : root.DescendantNodes(textLine.Span).OfType<SimpleNameSyntax>()
+                .Where(n => textLine.Span.Contains(n.SpanStart))
+                .Select(n => model.GetSymbolInfo(n, cancellationToken).Symbol)
+                .Where(s => s is IMethodSymbol or IPropertySymbol or IFieldSymbol or IEventSymbol or INamedTypeSymbol)
+                .Select(s => s is IMethodSymbol { MethodKind: MethodKind.Constructor } ? s.ContainingType : s!)
+                .Select(s => s is INamedTypeSymbol || s.ContainingType == null ? s.Name : $"{s.ContainingType.Name}.{s.Name}")
+                .Distinct(StringComparer.Ordinal).ToList();
+
+        return new LineInfo { Number = line, Text = textLine.ToString().Trim(), References = references };
     }
 
     private async Task<List<ISymbol>> OutlineFileAsync(Solution solution, Project anchor, string file, string? query, IReadOnlyList<string> workspaceFailures, CancellationToken cancellationToken)

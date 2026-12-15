@@ -27,8 +27,9 @@ internal static class RoselineToolGuidance
         - You know a name (type, method, exception, constant) and want where it is used, thrown, created
           or called, and from which method → `find_references` (each row names its enclosing `Type.Member`).
         - You know a word or a concept but not the exact name → `search_symbols` with `*word*`.
-        - You were given a file, or a file:line (stack trace, diagnostic) → `search_symbols` with `file`
-          lists its members with their line ranges; `get_symbol_at_position` names the symbol on a line.
+        - You were given a file → `search_symbols` with `file` outlines it. A file:line (stack trace,
+          diagnostic) → `search_symbols` with `file: "File.cs:203"`: the enclosing member, the line's
+          text and what it references.
         - You want to read a method or see a type's members → `get_symbol_info` (`includeSource: true`
           returns the body, so there is nothing left to Read).
         - Callers/callees → `get_call_graph`. Implementers → `search_symbols` with `derivedFrom`, or
