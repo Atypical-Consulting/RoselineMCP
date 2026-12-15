@@ -39,6 +39,10 @@ public class RenameSymbolResponse : IWriteToolResponse
     [JsonPropertyName("patch")]
     public string Patch { get; set; } = string.Empty;
 
+    /// <summary>Lines of the solution's C# sources that still contain the old name after the rename (<c>file:line: text</c>, first 20): comments, string literals, longer identifiers. Empty means none are left.</summary>
+    [JsonPropertyName("oldNameMentions")]
+    public List<string> OldNameMentions { get; set; } = new();
+
     /// <summary>Whether this was a preview-only operation (no files written).</summary>
     [JsonPropertyName("previewOnly")]
     public bool PreviewOnly { get; set; }
