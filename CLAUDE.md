@@ -394,7 +394,7 @@ answer. The failure envelope's `error.resolvedPath` names the checkout that was 
 
 - **5. SearchSymbols** — `project`, `query` (wildcard/substring), `file` (outline), `kinds[]`, `max`. Returns symbol summaries or a file outline.
 - **6. GetSymbolInfo** — `project`, `symbol`, `includeSource`. Returns kind/modifiers/signature/baseTypes/interfaces/docs/definition (+ optional source); accessibility is inside `signature`, and empty/absent fields are omitted.
-- **7. FindReferences** — `project`, `symbol`, `includeDefinition`, `max`. Returns use sites (file/line/snippet).
+- **7. FindReferences** — `project`, `symbol`, `includeDefinition`, `max`, `path` (file-prefix filter, e.g. to leave tests out). Returns use sites (file/line/`member` — the enclosing `Type.Member`, so "which methods call this" is one call/snippet).
 - **8. FindImplementations** — `project`, `symbol`, `max`. Returns implementations/overrides/derived types.
 - **9. GetCallGraph** — `project`, `method`, `direction` (callers|callees|both), `depth` (1-3), `max`. Returns a cycle-safe call tree.
 - **10. GetTypeHierarchy** — `project`, `type`, `direction` (base|derived|both). Returns base chain, interfaces, derived types.

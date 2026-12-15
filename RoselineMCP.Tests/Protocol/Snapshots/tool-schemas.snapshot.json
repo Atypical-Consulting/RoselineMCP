@@ -224,6 +224,14 @@
         "description": "Maximum number of reference locations to return (default: 100)",
         "type": "integer"
       },
+      "path": {
+        "default": null,
+        "description": "Only return references in files under this path prefix, relative to the solution directory, e.g. \u0027src/App/\u0027 to leave out tests. Optional.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
       "project": {
         "default": null,
         "description": "Project name, directory, .csproj, .sln, or .slnx path. Optional \u2014 if omitted, RoselineMCP auto-discovers the solution/project from its working directory.",

@@ -30,9 +30,9 @@ export const tools: Tool[] = [
   },
   {
     name: 'find_references', title: 'Find References', group: 'Code navigation', kind: 'read',
-    summary: 'Every reference (use site) of a symbol across the solution, as location + one-line snippet.',
-    params: 'project?, symbol, includeDefinition?, max?',
-    returns: 'resolvedPath, references[] (file — relative, line, snippet), totalReferences, truncated?, notes? (project never restored)',
+    summary: 'Every reference (use site) of a symbol across the solution, as location, enclosing member + one-line snippet.',
+    params: 'project?, symbol, includeDefinition?, max?, path?',
+    returns: 'resolvedPath, references[] (file — relative, line, member?, snippet), totalReferences, truncated?, notes? (project never restored)',
   },
   {
     name: 'find_implementations', title: 'Find Implementations', group: 'Code navigation', kind: 'read',

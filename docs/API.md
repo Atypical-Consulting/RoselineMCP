@@ -946,6 +946,7 @@ Every use site of a symbol across the solution. **Read-only.**
   symbol: string;
   includeDefinition?: boolean; // Also include the declaration (default: false)
   max?: number;                // Maximum references (default: 100)
+  path?: string;               // Only references in files under this prefix, relative to resolvedPath's directory (e.g. 'src/App/' to leave tests out)
 }
 ```
 
@@ -956,11 +957,12 @@ Every use site of a symbol across the solution. **Read-only.**
   resolvedPath: string;      // Absolute .sln/.csproj that was actually loaded
   symbol: string;
   fullName: string;
-  totalReferences: number;   // Count before `max`; a use site in a multi-targeted project counts once, not once per target framework
+  totalReferences: number;   // Count before `max`; a use site in a multi-targeted project counts once, not once per target framework. Counted after `path`
   truncated?: boolean;       // Present (and `true`) only when capped; omitted when not truncated
   references: Array<{
     file: string;    // Relative to resolvedPath's directory, forward slashes
     line: number;    // 1-based
+    member?: string; // Enclosing `Type.Member` (`.ctor` for a constructor) — the caller, for an invocation. Omitted outside a member (base list, type-level attribute)
     snippet: string; // Trimmed source line
   }>;
   notes?: string[];      // Only when a loaded project was never restored (see Compile Verification)
@@ -1459,7 +1461,7 @@ public interface ICodeNavigationService
 
     Task<ReferencesResponse> FindReferencesAsync(
         string? project, string symbol, bool includeDefinition, int max,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default, string? path = null);
 
     Task<ImplementationsResponse> FindImplementationsAsync(
         string? project, string symbol, int max,
@@ -1736,7 +1738,7 @@ edit ones) also carry `notes?: string[]`, present only when a loaded project was
 - `SymbolSearchResponse` — `project`, `query`, `file`, `totalFound`, `truncated?` (omitted when not capped), `symbols: SymbolSummary[]`
 - `SymbolInfoResponse` — `name`, `fullName`, `kind`, `signature`, and (omitted when empty/absent) `modifiers[]`, `baseTypes[]`, `interfaces[]`, `documentation`, `definitionFile`, `definitionLine`, `source` (no `accessibility` — it is inside `signature`)
 - `SymbolAtPositionResponse` — `name`, `fullName`, `kind`, `signature`, `isDeclaration`, and (omitted when empty/absent) `containingType` (simple name), `documentation`, `definitionFile`, `definitionLine`
-- `ReferencesResponse` — `symbol`, `fullName`, `totalReferences`, `truncated?` (omitted when not capped), `references: ReferenceLocation[]` (`file`, `line`, `snippet`)
+- `ReferencesResponse` — `symbol`, `fullName`, `totalReferences`, `truncated?` (omitted when not capped), `references: ReferenceLocation[]` (`file`, `line`, `member?`, `snippet`)
 - `ImplementationsResponse` — `symbol`, `fullName`, `kind`, `totalFound`, `truncated?` (omitted when not capped), `implementations: SymbolSummary[]`
 - `CallGraphResponse` — `method`, `fullName`, `direction`, `depth`, `callers?`, `callees?` of `CallGraphNode` (`fullName` with simple parameter-type names, `file`, `line`, `truncated?`, `children?`; no per-node `signature`)
 - `TypeHierarchyResponse` — `type`, `fullName`, `direction`, `baseTypes?`, `interfaces?`, `derivedTypes?` (all `SymbolSummary[]`), `derivedTypesTruncated?` (omitted when not truncated)

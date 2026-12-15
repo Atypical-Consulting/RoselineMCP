@@ -529,13 +529,13 @@ getSymbolInfo({
 
 #### 7. FindReferences
 
-Every use site of a symbol across the solution, as location + one-line snippet.
+Every use site of a symbol across the solution, as location, enclosing member + one-line snippet — so "which methods call this" is one call. `path` keeps one folder's rows (e.g. leave tests out).
 
 ```typescript
-findReferences({ project: "MyApp.Core", symbol: "GetUser", includeDefinition: false, max: 100 })
+findReferences({ project: "MyApp.Core", symbol: "GetUser", includeDefinition: false, max: 100, path: "src/MyApp.Core/" })
 ```
 
-**Returns:** `references` (file — relative to `resolvedPath`'s directory, line, snippet), `totalReferences`, `truncated` (omitted when not capped). Also `notes` when a project was never restored.
+**Returns:** `references` (file — relative to `resolvedPath`'s directory, line, `member` — enclosing `Type.Member`, snippet), `totalReferences`, `truncated` (omitted when not capped). Also `notes` when a project was never restored.
 
 #### 8. FindImplementations
 

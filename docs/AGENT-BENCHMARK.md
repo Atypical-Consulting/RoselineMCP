@@ -168,6 +168,38 @@ The server now sets it on the four navigation entry points. This measures *adopt
 grep-friendly task every arm gave the same correct answer and plain `grep` stayed cheaper (about
 70k input tokens against about 110k), so being called is necessary, not sufficient.
 
+### What the tool returns decides the bill (three tasks, n = 3–5)
+
+Once the tools are called, cost is turns × context. Three read-only tasks on this repo, each with a
+ground-truth answer graded by set equality, Sonnet 5.5, MCP merely available. Mean input tokens
+(regular + cache) per session; every session in every cell answered correctly.
+
+| Task | `grep` only | 4.3.1 + #328/#329 | + `member` and `path` |
+|---|--:|--:|--:|
+| Callers of `IProjectLoader.LoadAsync` (dev) | 75,160 | 89,578 | **49,222** |
+| Methods declared in `ProjectLoader.cs` (dev) | 69,704 | 48,359 | 54,308 ¹ |
+| Callers of `SymbolResolver.ResolveOrThrowAsync` (held out, run once) | 62,245 | 75,045 | **47,722** |
+
+¹ Same code path as the column to its left; four sessions at ~49k and one at 75.5k that re-read the
+end of the file with `sed` to check the outline was complete.
+
+Two changes to `find_references` produced the third column:
+
+1. **Each row names its enclosing `Type.Member`.** "Which methods call X" used to need a second
+   call (`get_call_graph`, or `search_symbols` twice) to turn lines into methods; an extra call is
+   an extra turn, and a turn re-reads the whole context. 3 turns became 2.
+2. **A `path` prefix filter.** The agent passed `path: "RoselineMCP/"` unprompted in every session;
+   the result shrank from about 15k to 5k characters because test and benchmark rows were never
+   serialized.
+
+What did *not* help: dropping `outputSchema` (Claude Code does not forward it — first-turn context
+was 23,160 tokens with and without). The fixed cost of the MCP is about 3.5k tokens per turn (19.7k
+without it), of which about 2.4k is the four always-loaded schemas.
+
+Limits: one solution of three projects, one model, tasks written by the author of the change. The
+held-out task shares its shape with a dev task, so it guards against overfitting to one symbol, not
+to one kind of question.
+
 ## Does the compile gate change *quality*? (pre-registered; run once, inconclusive)
 
 Everything above measures cost. The line that matters most in it is this one: **quality was

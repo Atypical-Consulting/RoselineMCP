@@ -71,7 +71,7 @@
     },
     {
       "name": "find_references",
-      "description": "Every use site of a symbol across the solution."
+      "description": "Every use site of a symbol across the solution, each with its enclosing member."
     },
     {
       "name": "find_implementations",

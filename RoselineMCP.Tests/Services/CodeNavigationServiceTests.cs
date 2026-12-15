@@ -103,6 +103,34 @@ public class CodeNavigationServiceTests
     }
 
     [Fact]
+    public async Task FindReferences_Names_The_Enclosing_Member_Of_Each_Use_Site()
+    {
+        var service = CreateService("Demo", ("Calc.cs",
+            "public class Calc { public static int Add(int a, int b) { return a + b; } } "
+            + "public class User { int _f = Calc.Add(1, 1); public User() { Calc.Add(2, 2); } "
+            + "public int Twice(int x) { return Calc.Add(x, x); } public int P => Calc.Add(3, 3); }"));
+
+        var result = await service.FindReferencesAsync("Demo", "Calc.Add", includeDefinition: false, 100, CancellationToken.None);
+
+        result.References.Select(r => r.Member).ShouldBe(["User._f", "User..ctor", "User.Twice", "User.P"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task FindReferences_Path_Keeps_Only_Files_Under_The_Prefix_And_Counts_After_It()
+    {
+        var service = CreateService("Demo",
+            ("src/Calc.cs", "public class Calc { public static int Add(int a, int b) { return a + b; } public int Twice(int x) { return Add(x, x); } }"),
+            ("tests/CalcTests.cs", "public class CalcTests { public int Runs() { return Calc.Add(1, 2); } }"));
+
+        var all = await service.FindReferencesAsync("Demo", "Calc.Add", includeDefinition: false, 100, CancellationToken.None);
+        var scoped = await service.FindReferencesAsync("Demo", "Calc.Add", includeDefinition: false, 100, CancellationToken.None, path: "./src/");
+
+        all.TotalReferences.ShouldBe(2);
+        scoped.TotalReferences.ShouldBe(1);
+        scoped.References.ShouldHaveSingleItem().Member.ShouldBe("Calc.Twice");
+    }
+
+    [Fact]
     public async Task FindImplementations_Interface_Returns_Implementors()
     {
         var service = CreateService("Demo", ("Repo.cs",
