@@ -30,7 +30,6 @@ public class ReferencesResponse
 
     /// <summary>Whether <see cref="TotalReferences"/> exceeded <c>max</c>, meaning <see cref="References"/> is truncated.</summary>
     [JsonPropertyName("truncated")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Truncated { get; set; }
 
     /// <summary>The reference locations (capped at the requested maximum).</summary>
