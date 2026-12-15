@@ -242,7 +242,7 @@ at the end of the previous section. e1–e6 and f1 were used to iterate, g1–g4
 | g3 — main-project files a rename would touch (held out) | 40,586 | 52,546 | 55,294 |
 | g4 — apply another rename (5 files) (held out) | 73,431 ² | 104,407 | **75,884** |
 
-n = 3 per cell ("before" on e1–e6: n = 2). All answers correct. ¹ With
+n = 3 per cell ("before" and `grep` on e1–e6: n = 2). All answers correct. ¹ With
 `ConfirmDestructiveWrites=false`, the documented setting for a host with no human: headless
 `claude -p` declines the write confirmation, and without the switch two sessions of three applied
 nothing and the third redid the rename by hand (286k). ² The three `grep` sessions also edited
