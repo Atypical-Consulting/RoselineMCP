@@ -19,7 +19,7 @@ public static class GetCallGraphTool
     /// </summary>
     [McpMeta(RoselineToolGuidance.AlwaysLoadMetaKey, true)]
     [McpServerTool(Title = "Get Call Graph", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false, UseStructuredContent = true)]
-    [Description("Trace who calls a C# method (and/or what it calls) as a depth-bounded, cycle-safe tree — instead of reading method bodies to follow control flow. Prefer this over Read to answer 'who calls this' / 'what does this call'. Read-only: never modifies any files on disk. Limitations: depth is capped at 3; virtual/interface dispatch resolves to declarations, not runtime targets."
+    [Description("Trace who calls a C# method (and/or what it calls) as a depth-bounded, cycle-safe tree — instead of reading method bodies to follow control flow. Prefer this over Read to answer 'who calls this' / 'what does this call'. Read-only: never modifies any files on disk. Callees are every invocation and `new T(...)` in the method body, lambdas and local functions included; `truncated:false` means the list is whole, so the body need not be re-read. Limitations: depth is capped at 3; virtual/interface dispatch resolves to declarations, not runtime targets; property accesses, method-group references and target-typed `new()` are not listed."
         + RoselineToolDescriptions.ProjectAutoDiscoveryLimit
         + " Example: get_call_graph{method:'GetUser', direction:'callers', depth:2} -> a cycle-safe caller tree.")]
     public static async Task<ToolResult<CallGraphResponse>> GetCallGraph(

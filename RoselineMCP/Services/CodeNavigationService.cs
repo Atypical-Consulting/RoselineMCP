@@ -744,6 +744,10 @@ public class CodeNavigationService : ICodeNavigationService
                     new HashSet<string> { response.FullName }, budget, cancellationToken);
             }
 
+            // Always stated, true or false: an absent flag reads as "unknown", and an agent that
+            // cannot tell whether the list is whole re-reads the method to check.
+            response.Truncated = budget.Cut;
+
             var baseDir = loaded.BaseDirectory;
             RelativizePaths(response.Callers, baseDir);
             RelativizePaths(response.Callees, baseDir);
@@ -771,7 +775,7 @@ public class CodeNavigationService : ICodeNavigationService
 
         foreach (var caller in callers)
         {
-            if (budget.Remaining <= 0) break;
+            if (budget.Remaining <= 0) { budget.Cut = true; break; }
 
             var callingSymbol = caller.CallingSymbol;
             var node = ToNode(callingSymbol);
@@ -806,7 +810,7 @@ public class CodeNavigationService : ICodeNavigationService
 
         foreach (var callee in callees)
         {
-            if (budget.Remaining <= 0) break;
+            if (budget.Remaining <= 0) { budget.Cut = true; break; }
             budget.Remaining--;
 
             var node = ToNode(callee);
@@ -1083,5 +1087,8 @@ public class CodeNavigationService : ICodeNavigationService
     private sealed class Counter
     {
         public int Remaining { get; set; }
+
+        /// <summary>Set when <c>max</c> stopped the walk with nodes left to visit.</summary>
+        public bool Cut { get; set; }
     }
 }

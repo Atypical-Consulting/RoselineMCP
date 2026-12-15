@@ -32,6 +32,13 @@ public class CallGraphResponse
     [JsonPropertyName("depth")]
     public int Depth { get; set; }
 
+    /// <summary>
+    /// <c>true</c> when <c>max</c> stopped the walk before every caller/callee was listed. Always
+    /// present: <c>false</c> is the statement that the lists are whole.
+    /// </summary>
+    [JsonPropertyName("truncated")]
+    public bool Truncated { get; set; }
+
     /// <summary>Methods that call the root method (present when direction is <c>callers</c> or <c>both</c>).</summary>
     [JsonPropertyName("callers")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
