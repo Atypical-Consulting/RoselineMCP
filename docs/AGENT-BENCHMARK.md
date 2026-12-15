@@ -316,8 +316,8 @@ Sonnet 5.5, n = 3, MCP merely available.
 | s1–s6 (held out): pure / called / tokens | 1/18 · 2/18 · 70.6k | 14/18 · 18/18 · 61.2k | 18/18 ² · 18/18 · 64.1k |
 | Haiku 5.5 on r1–r11 (n = 2): pure / called | 14/22 · 19/22 | 21/22 ³ · 22/22 | 22/22 · 22/22 |
 
-All answers right except where noted. ¹ The last full run; across the three full runs of the final
-instructions the rate was 30, 30 and 33 of 33 — r6 and r9 are where the misses fall. ² By calls that
+All answers right except where noted. ¹ The last full run; the full run before it, on the same
+instructions, gave 30 of 33 — r6 twice and r9 once are where the misses fell. ² By calls that
 *ran*: the hook denied 4 attempts. Three of these 18 answers were **wrong** on the first run — see
 below. ³ The one miss answered with the fully-qualified name.
 
