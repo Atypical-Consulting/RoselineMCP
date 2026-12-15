@@ -69,7 +69,8 @@ public class CodeNavigationService : ICodeNavigationService
         string? file,
         string[]? kinds,
         int max,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool implementations = false)
     {
         if (string.IsNullOrWhiteSpace(query) && string.IsNullOrWhiteSpace(file))
         {
@@ -96,8 +97,31 @@ public class CodeNavigationService : ICodeNavigationService
             // returns a lean per-symbol projection; a solution-wide search spans files and needs the
             // full summary (file + fully-qualified name).
             Func<ISymbol, SymbolSummary> toSummary = file != null ? LeanOutlineSummary : SymbolResolver.ToSummary;
-            var capped = ordered.Take(Math.Max(1, max)).Select(toSummary).ToList();
+            var kept = ordered.Take(Math.Max(1, max)).ToList();
+            var capped = kept.Select(toSummary).ToList();
             RelativizePaths(capped, loaded.BaseDirectory);
+
+            if (implementations)
+            {
+                // One call maps many types to their implementers, instead of one find_implementations each.
+                for (var i = 0; i < kept.Count; i++)
+                {
+                    if (kept[i] is not INamedTypeSymbol type) continue;
+                    var found = type.TypeKind == TypeKind.Interface
+                        ? await SymbolFinder.FindImplementationsAsync(type, loaded.Solution, transitive: true, projects: null, cancellationToken)
+                        : await SymbolFinder.FindDerivedClassesAsync(type, loaded.Solution, transitive: true, projects: null, cancellationToken);
+                    // Kind and file travel with each name: "is it a class, and in which project" is
+                    // otherwise a second call per implementer.
+                    capped[i].Implementations = found.Where(s => s.Locations.Any(l => l.IsInSource))
+                        .Select(s => new ImplementerRef
+                        {
+                            Name = s.Name,
+                            Kind = SymbolResolver.KindOf(s),
+                            File = SymbolResolver.Relativize(SymbolResolver.LocationOf(s).Item1, loaded.BaseDirectory)
+                        })
+                        .DistinctBy(r => (r.Name, r.File)).OrderBy(r => r.Name, StringComparer.Ordinal).ToList();
+                }
+            }
 
             return new SymbolSearchResponse
             {

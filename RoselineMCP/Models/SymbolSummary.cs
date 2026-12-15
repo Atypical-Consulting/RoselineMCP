@@ -50,8 +50,33 @@ public class SymbolSummary
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Line { get; set; }
 
+    /// <summary>
+    /// The source types implementing (interface) or deriving from (class) this type.
+    /// Only when the search asked for <c>implementations</c>, and only on type symbols.
+    /// </summary>
+    [JsonPropertyName("implementations")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<ImplementerRef>? Implementations { get; set; }
+
     /// <summary>Fully-qualified name of the type that contains this symbol, or omitted for top-level types/namespaces.</summary>
     [JsonPropertyName("containingType")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ContainingType { get; set; }
+}
+
+/// <summary>One implementer of a type: its simple name, kind and declaring file.</summary>
+public class ImplementerRef
+{
+    /// <summary>Simple (unqualified) name of the implementing type.</summary>
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>Kind in lowercase: <c>class</c>, <c>struct</c>, <c>record</c>…</summary>
+    [JsonPropertyName("kind")]
+    public string Kind { get; set; } = string.Empty;
+
+    /// <summary>Declaring file, relative to <c>resolvedPath</c>'s directory.</summary>
+    [JsonPropertyName("file")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? File { get; set; }
 }

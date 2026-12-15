@@ -20,7 +20,7 @@ public static class SearchSymbolsTool
     /// </summary>
     [McpMeta(RoselineToolGuidance.AlwaysLoadMetaKey, true)]
     [McpServerTool(Title = "Search Symbols", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false, UseStructuredContent = true)]
-    [Description("Locate C# symbols by name (wildcard/substring), or outline a whole file, WITHOUT opening it. Prefer this over Read/Grep to find or survey code in an existing solution — it returns compact signatures + locations and costs far fewer tokens than reading files, especially large ones. Read-only: never modifies any files on disk. Limitations: capped by max (default 50); truncated says results were cut, not that none exist."
+    [Description("Locate C# symbols by name (wildcard/substring), or outline a whole file, WITHOUT opening it. Prefer this over Read/Grep to find or survey code in an existing solution — it returns compact signatures + locations and costs far fewer tokens than reading files, especially large ones. With implementations:true each type also lists its implementers, so 'which class implements each of these interfaces' is one call. Read-only: never modifies any files on disk. Limitations: capped by max (default 50); truncated says results were cut, not that none exist."
         + RoselineToolDescriptions.ProjectAutoDiscoveryLimit
         + " Example: search_symbols{query:'*Service', kinds:['class'], max:20} -> resolvedPath + symbol summaries.")]
     public static async Task<ToolResult<SymbolSearchResponse>> SearchSymbols(
@@ -33,6 +33,8 @@ public static class SearchSymbolsTool
         string[]? kinds = null,
         [Description("Maximum number of symbols to return (default: 50)")]
         int max = 50,
+        [Description("If true, each returned type also lists the types implementing it (interface) or deriving from it (class) — maps many interfaces to their implementers in one call (default: false)")]
+        bool implementations = false,
         [Description("Project name, directory, .csproj, .sln, or .slnx path. Optional — if omitted, RoselineMCP auto-discovers the solution/project from its working directory.")]
         string? project = null,
         IOptions<RoselineMcpOptions>? options = null,
@@ -56,7 +58,7 @@ public static class SearchSymbolsTool
         try
         {
             var result = await navigationService.SearchSymbolsAsync(
-                project, query, file, kinds, max, timeoutSource.Token);
+                project, query, file, kinds, max, timeoutSource.Token, implementations);
 
             invocation.MarkSuccess();
             return ToolResult<SymbolSearchResponse>.Success(result);

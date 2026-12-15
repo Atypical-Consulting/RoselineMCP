@@ -19,7 +19,8 @@ public interface ICodeNavigationService
         string? file,
         string[]? kinds,
         int max,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        bool implementations = false);
 
     /// <summary>
     /// Returns declaration metadata (kind, accessibility, modifiers, signature, base types,
