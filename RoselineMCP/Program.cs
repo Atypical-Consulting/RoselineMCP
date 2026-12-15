@@ -25,6 +25,14 @@ if (args.Length > 0 && string.Equals(args[0], "guard", StringComparison.OrdinalI
         Console.In, Console.Out, Console.Error, ReadGuardOptions());
 }
 
+// The `steer` verb is the PreToolUse counterpart: it never talks to the server at all.
+if (args.Length > 0 && string.Equals(args[0], "steer", StringComparison.OrdinalIgnoreCase))
+{
+    return args.Contains("--print-hook", StringComparer.OrdinalIgnoreCase)
+        ? SteerClient.PrintHook(Console.Out)
+        : SteerClient.Run(Console.In, Console.Out);
+}
+
 try
 {
     // Build and run the host

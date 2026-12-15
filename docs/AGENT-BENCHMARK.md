@@ -290,6 +290,77 @@ Limits, as before: one solution, one model, author-written tasks, n = 3. The hel
 run once on the penultimate commit (60.1k) and once more on the final one (57.1k, reported above);
 the last change was made after seeing the first run.
 
+### Is it called every time? (seventeen tasks; the previous ones had stopped asking)
+
+Every task above is phrased as a navigation question, and on those the tools were already called.
+Eleven tasks phrased the way work actually arrives showed something else: on the code merged at the
+end of the previous section, RoselineMCP was called in **18 of 33** sessions, and only 11 answered
+without also running `grep`, `Read` or `Edit` on C#. A session is counted *pure* when RoselineMCP was
+called, no such fallback ran, and the answer is right. r1–r11 were used to iterate, s1–s6 held out;
+Sonnet 5.5, n = 3, MCP merely available.
+
+| Task | before | after | after + `steer` hook |
+|---|--:|--:|--:|
+| r1 — a question anchored on a file path | 2/3 | 3/3 | 3/3 |
+| r2 — where an exception is thrown (asked in French) | 0/3 | 3/3 | 3/3 |
+| r3 — a stack frame, `File.cs:line 203` | 0/3 | 3/3 | 3/3 |
+| r4 — the namespace of a class | 3/3 | 3/3 | 3/3 |
+| r5 — a concept, the name unknown | 0/3 | 3/3 | 3/3 |
+| r6 — who reads a configuration key (a string) | 0/3 | 3/3 ¹ | 3/3 |
+| r7 — which files use a class | 0/3 | 3/3 | 3/3 |
+| r8 — does the project compile | 3/3 | 3/3 | 3/3 |
+| r9 — change one line in a method | 0/3 | 3/3 ¹ | 3/3 |
+| r10 — add a method to a class and its interface | 0/3 | 3/3 | 3/3 |
+| r11 — the interfaces a class implements | 3/3 | 3/3 | 3/3 |
+| **dev: pure / called / mean tokens** | **11/33 · 18/33 · 74.9k** | **33/33 · 33/33 · 66.1k** | **33/33 · 33/33 · 61.4k** |
+| s1–s6 (held out): pure / called / tokens | 1/18 · 2/18 · 70.6k | 14/18 · 18/18 · 61.2k | 18/18 ² · 18/18 · 64.1k |
+| Haiku 5.5 on r1–r11 (n = 2): pure / called | 14/22 · 19/22 | 21/22 ³ · 22/22 | 22/22 · 22/22 |
+
+All answers right except where noted. ¹ The last full run; the full run before it, on the same
+instructions, gave 30 of 33 — r6 twice and r9 once are where the misses fell. ² By calls that
+*ran*: the hook denied 4 attempts. Three of these 18 answers were **wrong** on the first run — see
+below. ³ The one miss answered with the fully-qualified name.
+
+What moved it, in order of effect:
+
+1. **A rule, not a preference.** Asked afterwards why they had grepped, sessions answered "habit" and
+   added that no description needed to change. The first half was right. The instructions said
+   *prefer these tools*; they now say *never start with grep or Read on a `.cs` file*, with one line
+   per situation that triggers the habit (a known name, a word, a file:line, a body to read, a
+   compile check, an edit). Five task classes went from 0/3 to 3/3 on that change alone.
+2. **The three questions no tool answered.** A stack frame: `get_symbol_at_position` on a statement
+   line returns a local variable, where the frame asks which member the line is in and what it
+   calls — `search_symbols{file:'File.cs:203'}` now returns both (r3: 74–101k tokens down to 48k).
+   A string: a configuration key is not a symbol — `search_symbols{text}` searches literals and
+   comments. An edit: the instructions named `edit_member` without saying Claude Code defers it, and
+   a loaded `Edit` beat a tool that needed a `ToolSearch` first; saying so was enough (r10).
+3. **A new capability needs its coverage stated in the schema.** With `text` search available, two
+   sessions of three still fired a `grep` *in the same turn*, before seeing a row. One sentence in
+   the parameter description — it scans every `.cs` file and finds what grep finds — took it to 5/5.
+4. **The hook, for the remainder.** What survives every wording is that same-turn hedge.
+   `roseline-mcp steer` is a `PreToolUse` hook that denies it before it runs. With it, no raw-text
+   dig into C# executed in any of 73 sessions.
+
+**The hook has a cost, and the held-out set is what showed it.** On s3 — files mentioning an MSBuild
+property name — the text search missed a mention inside a `///` documentation comment. Without the
+hook the agent's hedge `grep` had been silently correcting it; with the hook the `grep` was denied
+and all three answers were wrong. Documentation comments are now searched (and `find_references`'
+`textMentions` with them), and s3 re-run is 3/3. The class remains: *"only RoselineMCP" turns every
+coverage gap into a wrong answer instead of a slower one.* That is the argument for leaving the hook
+opt-in.
+
+Replaying the earlier tasks after rewriting the instructions caught, once more, a regression the new
+tasks could not see: the rewrite had dropped the routes for "every member of a type" and "the
+implementers of several interfaces" (e1 and e6 back to two calls, one d3 session back to `grep`).
+With them restored, the twelve earlier tasks are at 54.1k mean, every session a single tool call
+after any `ToolSearch`.
+
+Limits: one solution, tasks and grading by the author, n = 3 (n = 2 on Haiku); the held-out tasks
+were run once, then s3 a second time after its fix. Two "wrong" marks in these runs were a stray
+line of prose around a correct answer; they are counted as right above. Hosts other than Claude Code
+were not measured: the instructions travel with the server, the hook does not. And "called every
+time" is a statement about these seventeen task shapes, not a proof.
+
 ## Does the compile gate change *quality*? (pre-registered; run once, inconclusive)
 
 Everything above measures cost. The line that matters most in it is this one: **quality was

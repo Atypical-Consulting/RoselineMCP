@@ -858,15 +858,16 @@ Find symbols by name pattern, or outline a single file. **Read-only.**
 {
   project?: string;   // Optional — name, directory, .csproj, .sln, or .slnx; auto-discovered from cwd if omitted
   query?: string;     // Substring, or wildcard with * and ?. Omit to outline via `file`.
-  file?: string;      // Restrict to a file (name or path suffix); outlines it when `query` is omitted. A folder ('src/Interfaces/') searches every file under it
+  file?: string;      // Restrict to a file (name or path suffix); outlines it when `query` is omitted. A folder ('src/Interfaces/') searches every file under it. 'File.cs:203' (or a stack trace's 'File.cs:line 203') returns the declarations enclosing that line, plus `line`
   kinds?: string[];   // Filter, e.g. ["class","interface","method","property","field","enum"]; also "type"/"member"
   max?: number;       // Maximum symbols (default: 50)
   implementations?: boolean; // Also list each returned type's implementers/derived types (default: false)
   derivedFrom?: string;      // Only types implementing or deriving from this type, directly or not (name or full name; framework types allowed, e.g. 'IDisposable')
+  text?: string;             // Search string literals and comments (documentation comments included) instead of symbol names: whole word, case-insensitive. `file` may narrow it to a path prefix
 }
 ```
 
-At least one of `query`, `file` or `derivedFrom` is required (otherwise `ValidationError`).
+At least one of `query`, `file`, `derivedFrom` or `text` is required (otherwise `ValidationError`).
 
 #### Response
 
@@ -876,6 +877,8 @@ At least one of `query`, `file` or `derivedFrom` is required (otherwise `Validat
   resolvedPath: string;  // Absolute .sln/.csproj that was actually loaded
   query: string | null;
   file: string | null;
+  line?: { number: number; text: string; references: string[] };  // Only for 'File.cs:203': the line's text and the members (`Type.Member`) and types it references; `symbols` then holds the enclosing declarations
+  textMentions?: string[]; // Only for a `text` search: `file:line: text` rows; `symbols` is then empty
   totalFound: number;    // Count before `max` was applied
   truncated: boolean;    // Always present: `false` states the list is whole, `true` that `max` cut it
   symbols: Array<{
@@ -909,6 +912,16 @@ the named type. The match is by name against each type's own hierarchy, so it ne
 the solution — `derivedFrom: 'IDisposable'` answers "which of my types are disposable", `Stream`
 subclasses included. `find_implementations` gives the same answer but is deferred by Claude Code;
 agents reach for `search_symbols` first (measured: 128k tokens down to 55k on that question).
+
+`file: 'File.cs:203'` is the stack-frame form. `get_symbol_at_position` answers "which symbol is at
+this position", and on a statement line that is a local variable; a stack frame asks which member
+the line is in and what it calls. `symbols` holds the enclosing type and member, `line.references`
+the members and types the line names (locals and parameters left out).
+
+`text` exists because a configuration key or a log message is not a symbol: with no tool taking a
+string, `grep` was the only answer. It scans every C# document of the loaded solution — string
+literals, comments and documentation comments — for the text as a whole word, so `App:Guard` does
+not match `App:GuardEndpoint`. A key assembled by concatenation matches neither this nor `grep`.
 
 ### GetSymbolInfo
 
@@ -987,7 +1000,7 @@ Every use site of a symbol across the solution. **Read-only.**
     target?: string; // With `members`: the member of the queried type this row refers to
     snippet: string; // Trimmed source line
   }>;
-  textMentions?: string[];    // String literals and comments naming the symbol, as `file:line: text` (first 10). Empty = none; omitted with `members`
+  textMentions?: string[];    // String literals and comments (documentation comments included) naming the symbol, as `file:line: text` (first 10). Empty = none; omitted with `members`
   implementations?: string[]; // Interface/virtual/abstract/override member only: the declarations implementing or overriding it, as `Type.Member file:line`. Empty = none
   targets?: Array<{           // With `members` only: one entry per member, used or not
     name: string;
@@ -1375,6 +1388,33 @@ The server answers `{"silent": true}` to anything it cannot confidently act on �
 blank or relative `filePath`, a file under no project — rather than returning an error envelope. The
 guard's contract is that anything other than a real verdict means silence.
 
+### The `steer` verb
+
+```
+roseline-mcp steer                # reads a PreToolUse hook envelope on stdin
+roseline-mcp steer --print-hook   # prints the settings.json block, exit 0
+```
+
+A second hook client, independent of the guard endpoint: it never talks to the server and needs no
+switch. It denies a **raw-text dig into C#** before it runs and names the RoselineMCP call that
+answers the question instead.
+
+| Tool call | Decision |
+|---|---|
+| `Read` of a `.cs` file; `Grep` with a `.cs` path, glob or `type: cs`; `Bash` running `grep`/`rg`/`ag`/`ack`/`awk`/`sed`/`cat`/`head`/`tail`/`less`/`more` on C# | **denied, every time** |
+| The same `Bash` command carrying `ROSELINE_RAW=1` | allowed — the stated escape hatch, for what RoselineMCP cannot answer |
+| `Edit`/`MultiEdit` of a `.cs` file | **denied once per session**, then allowed (`edit_member` rewrites members, not `using` directives) |
+| `Write`, non-C# files, `git`, `dotnet`, everything else | allowed, silently |
+| An unreadable or non-`PreToolUse` envelope | allowed, silently |
+
+The deny is written to stdout as `hookSpecificOutput.permissionDecision: "deny"` with the reason;
+the exit code is always `0`. Why it exists: the server instructions make an agent call RoselineMCP
+in every session of the benchmark, but about one session in ten still issues a `grep` alongside, as
+a habit or a hedge. Only a hook can make that a guarantee — see
+[AGENT-BENCHMARK.md](AGENT-BENCHMARK.md). ⚠️ It removes the agent's safety net by design: with
+`grep` denied, an incomplete RoselineMCP answer is no longer cross-checked (this is how a gap in
+`text` search — documentation comments — surfaced as three wrong answers before it was fixed).
+
 ## Service Interfaces
 
 ### IFixExampleService
@@ -1496,7 +1536,7 @@ public interface ICodeNavigationService
 {
     Task<SymbolSearchResponse> SearchSymbolsAsync(
         string? project, string? query, string? file, string[]? kinds, int max,
-        CancellationToken cancellationToken = default, bool implementations = false, string? derivedFrom = null);
+        CancellationToken cancellationToken = default, bool implementations = false, string? derivedFrom = null, string? text = null);
 
     Task<SymbolInfoResponse> GetSymbolInfoAsync(
         string? project, string symbol, bool includeSource,
@@ -1782,7 +1822,7 @@ the [MCP Tools](#mcp-tools) sections above. The seven navigation responses below
 edit ones) also carry `notes?: string[]`, present only when a loaded project was never restored (see
 [Compile Verification](#compile-verification)). The C# types are:
 
-- `SymbolSearchResponse` — `project`, `query`, `file`, `totalFound`, `truncated` (always present), `symbols: SymbolSummary[]` (each type gains `implementations?` when asked)
+- `SymbolSearchResponse` — `project`, `query`, `file`, `line?: LineInfo` (`number`, `text`, `references[]`), `textMentions?[]`, `totalFound`, `truncated` (always present), `symbols: SymbolSummary[]` (each type gains `implementations?` when asked)
 - `SymbolInfoResponse` — `name`, `fullName`, `kind`, `signature`, and (omitted when empty/absent) `modifiers[]`, `baseTypes[]`, `interfaces[]`, `documentation`, `definitionFile`, `definitionLine`, `members[]` (types), `source` (no `accessibility` — it is inside `signature`)
 - `SymbolAtPositionResponse` — `name`, `fullName`, `kind`, `signature`, `isDeclaration`, and (omitted when empty/absent) `containingType` (simple name), `documentation`, `definitionFile`, `definitionLine`
 - `ReferencesResponse` — `symbol`, `fullName`, `totalReferences`, `truncated` (always present), `references: ReferenceLocation[]` (`file`, `line`, `member?`, `target?`, `snippet`), `textMentions?[]`, `implementations?[]`, `targets?: ReferenceTarget[]` (`name`, `signature`, `references`, `fromOtherTypes`)

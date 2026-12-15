@@ -29,6 +29,16 @@ public class SymbolSearchResponse
     [JsonPropertyName("file")]
     public string? File { get; set; }
 
+    /// <summary>When <c>file</c> named a line (<c>File.cs:203</c>): that line's text and what it references; <see cref="Symbols"/> then holds only the declarations enclosing it.</summary>
+    [JsonPropertyName("line")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public LineInfo? Line { get; set; }
+
+    /// <summary>For a <c>text</c> search: the string literals and comments holding the text as a whole word, as <c>file:line: text</c>.</summary>
+    [JsonPropertyName("textMentions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? TextMentions { get; set; }
+
     /// <summary>Total number of matching symbols found before the <c>max</c> cap was applied.</summary>
     [JsonPropertyName("totalFound")]
     public int TotalFound { get; set; }
@@ -48,4 +58,20 @@ public class SymbolSearchResponse
     [JsonPropertyName("notes")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? Notes { get; set; }
+}
+
+/// <summary>One source line, as a stack frame names it.</summary>
+public sealed class LineInfo
+{
+    /// <summary>1-based line number.</summary>
+    [JsonPropertyName("number")]
+    public int Number { get; set; }
+
+    /// <summary>The line's text, trimmed.</summary>
+    [JsonPropertyName("text")]
+    public string Text { get; set; } = string.Empty;
+
+    /// <summary>Members (<c>Type.Member</c>) and types referenced on the line; locals and parameters are left out.</summary>
+    [JsonPropertyName("references")]
+    public List<string> References { get; set; } = new();
 }

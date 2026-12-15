@@ -21,7 +21,8 @@ public interface ICodeNavigationService
         int max,
         CancellationToken cancellationToken = default,
         bool implementations = false,
-        string? derivedFrom = null);
+        string? derivedFrom = null,
+        string? text = null);
 
     /// <summary>
     /// Returns declaration metadata (kind, accessibility, modifiers, signature, base types,
