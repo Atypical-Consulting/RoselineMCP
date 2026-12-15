@@ -48,6 +48,7 @@
 - [Architecture](#architecture)
 - [Project Structure](#project-structure)
 - [Compile guard](#compile-guard)
+- [Steering hook](#steering-hook)
 - [Security](#security)
 - [Documentation](#documentation)
 - [Contributing](#contributing)
@@ -505,15 +506,16 @@ Find symbols by wildcard/substring name pattern, or outline a single file.
 searchSymbols({
   project: "MyApp.Core",
   query: "*Service",             // Substring, or wildcard with * and ? — omit to outline a file
-  file: "UserService.cs",        // Optional: restrict to one file, or outline it when query omitted; a folder ("src/Interfaces/") is a search scope
+  file: "UserService.cs",        // Optional: restrict to one file, or outline it when query omitted; a folder ("src/Interfaces/") is a search scope; "UserService.cs:203" (a stack frame) returns the enclosing member and what the line references
   kinds: ["class", "method"],    // Optional: filter by kind (also accepts "type" / "member")
   max: 50,                       // Optional (default: 50)
   implementations: true,         // Optional: each returned type also lists its implementers (name, kind, file)
-  derivedFrom: "IDisposable"     // Optional: only types implementing or deriving from this type (framework types allowed)
+  derivedFrom: "IDisposable",    // Optional: only types implementing or deriving from this type (framework types allowed)
+  text: "App:Timeout"            // Optional: search string literals and comments instead of symbol names (whole word, any case)
 })
 ```
 
-**Returns:** `symbols` (name, fullName, kind, signature, file, line — `file` is relative to `resolvedPath`'s directory; the single-file outline instead returns name, kind, signature, line, containingType), `totalFound`, `truncated` (always present; `false` = the list is whole). Also `notes` when a project was never restored.
+**Returns:** `symbols` (name, fullName, kind, signature, file, line — `file` is relative to `resolvedPath`'s directory; the single-file outline instead returns name, kind, signature, line, containingType), `totalFound`, `truncated` (always present; `false` = the list is whole), `line` (text + referenced members, for the `File.cs:203` form), `textMentions` (`file:line: text` rows, for a `text` search). Also `notes` when a project was never restored.
 
 #### 6. GetSymbolInfo
 
@@ -961,6 +963,27 @@ Compiler diagnostics only, and scoped to the changed project plus its dependents
 enough to sit in an inner loop. It adds a local IPC endpoint: read
 [SECURITY.md](SECURITY.md#known-risk-the-compile-guard-endpoint) before enabling it on a shared
 machine.
+
+## Steering hook
+
+The server's instructions tell an agent never to start with `grep` or `Read` on a `.cs` file, and in
+the benchmark that is enough for it to call RoselineMCP in every session. It is not enough for it to
+call *only* RoselineMCP: about one session in ten still fires a `grep` alongside, out of habit or as
+a hedge. If you want that to be a guarantee rather than a tendency, install the `PreToolUse` hook:
+
+```bash
+roseline-mcp steer --print-hook   # prints the settings.json block to paste; it never edits your settings
+```
+
+| The agent tries to… | The hook… |
+|---|---|
+| `Read` a `.cs` file, `Grep` C#, or run `grep`/`rg`/`sed`/`cat`/… on C# in Bash | **denies it**, naming the RoselineMCP call that answers the question |
+| run the same Bash command with `ROSELINE_RAW=1` in front | lets it through — the escape hatch when RoselineMCP cannot answer |
+| `Edit` a `.cs` file | denies it **once per session**, pointing at `edit_member`; a repeat passes (`using` directives are not members) |
+| create a file, touch non-C# files, run `git`/`dotnet` | stays silent |
+
+It needs no server switch and opens no endpoint. One caveat, measured: with `grep` denied, nothing
+cross-checks an incomplete RoselineMCP answer any more — report those rather than working around them.
 
 ## Security
 

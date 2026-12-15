@@ -18,9 +18,9 @@ export const tools: Tool[] = [
   // ── Code navigation (read-only, token-efficient) ──
   {
     name: 'search_symbols', title: 'Search Symbols', group: 'Code navigation', kind: 'read',
-    summary: 'Find symbols by wildcard/substring name pattern, outline a single file, or list the types deriving from a type.',
-    params: 'project?, query?, file?, kinds?, max?, implementations?, derivedFrom?',
-    returns: 'resolvedPath, symbols[] (name, fullName, kind, signature, file, line — relative paths; outline mode gives name, kind, signature, line, containingType; implementations? per type — name, kind, file), totalFound, truncated, notes? (project never restored)',
+    summary: 'Find symbols by wildcard/substring name pattern, outline a single file, resolve a stack frame (File.cs:203), list the types deriving from a type, or search string literals and comments.',
+    params: 'project?, query?, file?, kinds?, max?, implementations?, derivedFrom?, text?',
+    returns: 'resolvedPath, symbols[] (name, fullName, kind, signature, file, line — relative paths; outline mode gives name, kind, signature, line, containingType; implementations? per type — name, kind, file), line? (text + referenced members, for File.cs:203), textMentions?[] (for a text search), totalFound, truncated, notes? (project never restored)',
   },
   {
     name: 'get_symbol_info', title: 'Get Symbol Info', group: 'Code navigation', kind: 'read',

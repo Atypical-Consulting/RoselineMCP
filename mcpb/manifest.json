@@ -63,7 +63,7 @@
     },
     {
       "name": "search_symbols",
-      "description": "Find symbols by wildcard/substring, outline a single file, or list the types implementing or deriving from a type."
+      "description": "Find symbols by wildcard/substring, outline a single file, resolve a stack frame (File.cs:203), list the types implementing or deriving from a type, or search string literals and comments."
     },
     {
       "name": "get_symbol_info",
