@@ -178,7 +178,7 @@ ground-truth answer graded by set equality, Sonnet 5.5, MCP merely available. Me
 |---|--:|--:|--:|
 | d1 — callers of `IProjectLoader.LoadAsync` | 75,160 | 89,578 | **49,543** |
 | d2 — methods declared in `ProjectLoader.cs` | 69,704 | 58,500 ¹ | 58,258 ² |
-| d3 — each interface in `Interfaces/` → implementing classes | 85,581 ³ | 86,697 ³ | **50,088** |
+| d3 — each interface in `Interfaces/` → implementing classes | 85,581 | 86,697 ³ | **50,088** |
 | d4 — exception types thrown by one method body | 70,245 | 48,389 | 48,791 |
 | d5 — direct callees of one method | 81,921 | 69,160 | **47,431** |
 | t1 — callers of `SymbolResolver.ResolveOrThrowAsync` (held out) | 61,486 | 73,596 | **48,117** |
@@ -186,9 +186,9 @@ ground-truth answer graded by set equality, Sonnet 5.5, MCP merely available. Me
 
 "Before" is 4.3.1 plus the dedup and always-load fixes; for d3–d5 it also includes `member`/`path`,
 which those tasks do not exercise. ¹ n = 14. ² n = 3, one session re-read the file with `sed`; over
-13 sessions with the completeness flag the rate is 1 in 13 against 5 in 14 before. ³ Wrong answers:
-3 of 3 `grep` sessions and 1 of 3 "before" sessions missed a nested private class. Every other
-session in the table answered correctly, and so did all "after" sessions.
+13 sessions with the completeness flag the rate is 1 in 13 against 5 in 14 before. ³ One of the 3
+"before" sessions — which grepped rather than call a tool — missed a nested private class. Every
+other session in the table answered correctly, including all "after" sessions.
 
 Every change that moved a number removed a **turn**, and each for the same reason — the result made
 the agent go back for something:
