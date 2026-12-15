@@ -27,6 +27,8 @@ internal static class RoselineToolGuidance
         - You know a name (type, method, exception, constant) and want where it is used, thrown, created
           or called, and from which method → `find_references` (each row names its enclosing `Type.Member`).
         - You know a word or a concept but not the exact name → `search_symbols` with `*word*`.
+        - You look for a string — a configuration key, a message, a word in a comment → `search_symbols`
+          with `text`.
         - You were given a file → `search_symbols` with `file` outlines it. A file:line (stack trace,
           diagnostic) → `search_symbols` with `file: "File.cs:203"`: the enclosing member, the line's
           text and what it references.

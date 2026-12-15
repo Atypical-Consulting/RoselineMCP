@@ -34,6 +34,11 @@ public class SymbolSearchResponse
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public LineInfo? Line { get; set; }
 
+    /// <summary>For a <c>text</c> search: the string literals and comments holding the text as a whole word, as <c>file:line: text</c>.</summary>
+    [JsonPropertyName("textMentions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? TextMentions { get; set; }
+
     /// <summary>Total number of matching symbols found before the <c>max</c> cap was applied.</summary>
     [JsonPropertyName("totalFound")]
     public int TotalFound { get; set; }

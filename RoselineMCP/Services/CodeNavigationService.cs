@@ -72,8 +72,33 @@ public class CodeNavigationService : ICodeNavigationService
         int max,
         CancellationToken cancellationToken = default,
         bool implementations = false,
-        string? derivedFrom = null)
+        string? derivedFrom = null,
+        string? text = null)
     {
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            // Text search: what no symbol names — a configuration key, a message, a word in a comment.
+            using var textLoaded = await _projectLoader.LoadAsync(project, cancellationToken);
+            try
+            {
+                var mentions = await FindTextMentionsAsync(textLoaded, text.Trim(), file, cancellationToken, Math.Max(max, 1) + 1, ignoreCase: true);
+                return new SymbolSearchResponse
+                {
+                    Project = textLoaded.Project.Name,
+                    ResolvedPath = textLoaded.ResolvedPath,
+                    File = file,
+                    TotalFound = mentions.Count,
+                    Truncated = mentions.Count > max,
+                    TextMentions = mentions.Take(max).ToList()
+                };
+            }
+            catch (Exception ex)
+            {
+                ResolvedPathStamp.Stamp(ex, textLoaded);
+                throw;
+            }
+        }
+
         if (!string.IsNullOrWhiteSpace(derivedFrom) && string.IsNullOrWhiteSpace(query) && string.IsNullOrWhiteSpace(file))
         {
             query = "*";
@@ -728,10 +753,10 @@ public class CodeNavigationService : ICodeNavigationService
     /// text, empty included, so the caller need not grep to rule them out. First 10.
     /// </summary>
     private static async Task<List<string>> FindTextMentionsAsync(
-        LoadedProject loaded, string name, string? path, CancellationToken cancellationToken)
+        LoadedProject loaded, string name, string? path, CancellationToken cancellationToken, int take = 10, bool ignoreCase = false)
     {
         var prefix = string.IsNullOrWhiteSpace(path) ? null : path.Replace('\\', '/').TrimStart('.', '/');
-        var word = new System.Text.RegularExpressions.Regex($@"(?<!\w){System.Text.RegularExpressions.Regex.Escape(name)}(?!\w)");
+        var word = new Regex($@"(?<!\w){Regex.Escape(name)}(?!\w)", ignoreCase ? RegexOptions.IgnoreCase : RegexOptions.None);
         var mentions = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var document in loaded.Solution.Projects.SelectMany(p => p.Documents).DistinctBy(d => d.FilePath))
         {
@@ -739,7 +764,7 @@ public class CodeNavigationService : ICodeNavigationService
             var file = SymbolResolver.Relativize(document.FilePath, loaded.BaseDirectory) ?? document.FilePath;
             if (prefix != null && !file.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
             var text = await document.GetTextAsync(cancellationToken);
-            if (!text.ToString().Contains(name, StringComparison.Ordinal)) continue;
+            if (!text.ToString().Contains(name, ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) continue;
 
             var root = await document.GetSyntaxRootAsync(cancellationToken);
             if (root == null) continue;
@@ -760,7 +785,7 @@ public class CodeNavigationService : ICodeNavigationService
             }
         }
 
-        return mentions.Take(10).ToList();
+        return mentions.Take(take).ToList();
     }
 
     /// <summary>
