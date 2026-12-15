@@ -34,8 +34,11 @@ internal static class RoselineToolGuidance
           text and what it references.
         - You want to read a method or see a type's members → `get_symbol_info` (`includeSource: true`
           returns the body, so there is nothing left to Read).
-        - Callers/callees → `get_call_graph`. Implementers → `search_symbols` with `derivedFrom`, or
-          `find_implementations`. Base/derived tree → `get_type_hierarchy`.
+        - Every member of a type at once — who calls each, which are unused → `find_references` on the
+          type with `members: true`: one call, no outline first.
+        - Callers/callees → `get_call_graph`. Who implements one type → `search_symbols` with
+          `derivedFrom`; the implementers of each of several interfaces → `search_symbols` with
+          `implementations: true` (a folder as `file` scopes it). Base/derived tree → `get_type_hierarchy`.
         - "Does it compile?" → `check_compilation`, not `dotnet build`.
         - Changing C# code, even one line or one added member → `edit_member` (replace, add or delete a
           member; compile-verified before it touches disk) or `rename_symbol` — not Read + Edit. They are
