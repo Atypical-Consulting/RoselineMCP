@@ -63,15 +63,15 @@
     },
     {
       "name": "search_symbols",
-      "description": "Find symbols by wildcard/substring, or outline a single file."
+      "description": "Find symbols by wildcard/substring, outline a single file, or list the types implementing or deriving from a type."
     },
     {
       "name": "get_symbol_info",
-      "description": "A symbol's kind, signature, base types, interfaces, docs, and definition (optionally source)."
+      "description": "A symbol's kind, signature, base types, interfaces, docs, and definition; a type's member signatures (optionally source)."
     },
     {
       "name": "find_references",
-      "description": "Every use site of a symbol across the solution."
+      "description": "Every use site of a symbol across the solution, each with its enclosing member; all members of a type in one call."
     },
     {
       "name": "find_implementations",

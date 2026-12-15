@@ -217,7 +217,7 @@ public class NavigationToolsTests
         [Fact]
         public async Task Should_Return_Success_Envelope()
         {
-            A.CallTo(() => _service.FindReferencesAsync(A<string>._, A<string>._, A<bool>._, A<int>._, A<CancellationToken>._))
+            A.CallTo(() => _service.FindReferencesAsync(A<string>._, A<string>._, A<bool>._, A<int>._, A<CancellationToken>._, A<string>._))
                 .Returns(Task.FromResult(new ReferencesResponse
                 {
                     Symbol = "GetUser",
@@ -236,8 +236,8 @@ public class NavigationToolsTests
         public async Task Should_Default_IncludeDefinition_To_False()
         {
             bool? captured = null;
-            A.CallTo(() => _service.FindReferencesAsync(A<string>._, A<string>._, A<bool>._, A<int>._, A<CancellationToken>._))
-                .Invokes((string _, string _, bool includeDefinition, int _, CancellationToken _) => captured = includeDefinition)
+            A.CallTo(() => _service.FindReferencesAsync(A<string>._, A<string>._, A<bool>._, A<int>._, A<CancellationToken>._, A<string>._, A<bool>._))
+                .Invokes((string _, string _, bool includeDefinition, int _, CancellationToken _, string _, bool _) => captured = includeDefinition)
                 .Returns(Task.FromResult(new ReferencesResponse()));
 
             await FindReferencesTool.FindReferences(_service, "GetUser", project: "Demo");

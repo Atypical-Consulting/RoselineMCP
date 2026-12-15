@@ -20,7 +20,7 @@ public static class GetSymbolInfoTool
     /// </summary>
     [McpMeta(RoselineToolGuidance.AlwaysLoadMetaKey, true)]
     [McpServerTool(Title = "Get Symbol Info", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false, UseStructuredContent = true)]
-    [Description("Look up one C# symbol's kind, modifiers, signature, base types/interfaces, XML docs, and definition location — the token-cheap 'go to definition'. Prefer this over reading the whole file; pass includeSource:true to get the member's exact body instead of Read. Read-only: never modifies any files on disk. Limitations: a simple name can match several symbols — pass a fully-qualified name to disambiguate."
+    [Description("Look up one C# symbol's kind, modifiers, signature, base types/interfaces, XML docs, and definition location — the token-cheap 'go to definition'. Prefer this over reading the whole file: a type also lists members[] (every member's signature, constructors included), and includeSource:true returns a member's exact body instead of Read. Read-only: never modifies any files on disk. Limitations: a simple name can match several symbols — pass a fully-qualified name to disambiguate; a type over 80 lines returns members[] without source."
         + RoselineToolDescriptions.ProjectAutoDiscoveryLimit
         + " Example: get_symbol_info{symbol:'UserService.GetUser', includeSource:true} -> signature, docs, definition, source.")]
     public static async Task<ToolResult<SymbolInfoResponse>> GetSymbolInfo(

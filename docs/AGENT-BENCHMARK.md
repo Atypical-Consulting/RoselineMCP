@@ -168,6 +168,128 @@ The server now sets it on the four navigation entry points. This measures *adopt
 grep-friendly task every arm gave the same correct answer and plain `grep` stayed cheaper (about
 70k input tokens against about 110k), so being called is necessary, not sufficient.
 
+### What the tool returns decides the bill (seven tasks, n = 3)
+
+Once the tools are called, cost is turns × context. Seven read-only tasks on this repo, each with a
+ground-truth answer graded by set equality, Sonnet 5.5, MCP merely available. Mean input tokens
+(regular + cache) per session. Five tasks were used to iterate; two were held out.
+
+| Task | `grep` only | before | after |
+|---|--:|--:|--:|
+| d1 — callers of `IProjectLoader.LoadAsync` | 75,160 | 89,578 | **49,543** |
+| d2 — methods declared in `ProjectLoader.cs` | 69,704 | 58,500 ¹ | 58,258 ² |
+| d3 — each interface in `Interfaces/` → implementing classes | 85,581 | 86,697 ³ | **50,088** |
+| d4 — exception types thrown by one method body | 70,245 | 48,389 | 48,791 |
+| d5 — direct callees of one method | 81,921 | 69,160 | **47,431** |
+| t1 — callers of `SymbolResolver.ResolveOrThrowAsync` (held out) | 61,486 | 73,596 | **48,117** |
+| t2 — exception types thrown by another method body (held out) | 63,372 | 47,256 | 47,954 |
+
+"Before" is 4.3.1 plus the dedup and always-load fixes; for d3–d5 it also includes `member`/`path`,
+which those tasks do not exercise. ¹ n = 14. ² n = 3, one session re-read the file with `sed`; over
+13 sessions with the completeness flag the rate is 1 in 13 against 5 in 14 before. ³ One of the 3
+"before" sessions — which grepped rather than call a tool — missed a nested private class. Every
+other session in the table answered correctly, including all "after" sessions.
+
+Every change that moved a number removed a **turn**, and each for the same reason — the result made
+the agent go back for something:
+
+1. **`find_references` names the enclosing `Type.Member` of each row.** "Which methods call X"
+   needed a second call to turn lines into methods (d1, t1: 3 turns → 2).
+2. **`find_references` takes a `path` prefix.** The agent passed `path: "RoselineMCP/"` unprompted;
+   test and benchmark rows were never serialized (15k → 5k characters).
+3. **`search_symbols` takes `implementations: true`.** Mapping sixteen interfaces to implementers
+   was sixteen `find_implementations` calls, so the agent grepped instead. Returning names alone
+   still cost a follow-up call to check each implementer's kind and project (75.6k); with `kind` and
+   `file` per implementer it is one call (d3).
+4. **`truncated` is always stated, `false` included.** An omitted flag reads as *unknown*. On
+   `get_call_graph` the agent re-read the method to check the callee list was whole (d5: 8 of 9
+   sessions, then 1 of 9 once the flag and the coverage of "callees" were stated); on a file
+   outline it re-read the end of the file (d2). The call graph also stopped marking every
+   depth-limit node `truncated: true`, and now sets the top-level flag when `max` cuts the walk —
+   previously a silent truncation.
+
+How the cause of (4) was found is worth keeping: asking the agent to explain itself *in the task
+prompt* changed its behaviour (one call, three sessions of three). **Resuming the finished session**
+and asking afterwards did not, and it named the missing guarantee.
+
+What did *not* help: dropping `outputSchema` (Claude Code does not forward it — 23,160 first-turn
+tokens either way); putting the root method's signature and location in the call-graph response,
+advertised or not (the second call was never about identity). The fixed cost of the MCP is about
+3.5k tokens per turn (19.7k without it), of which about 2.4k is the four always-loaded schemas.
+
+Limits: one solution of three projects, one model, tasks written by the author of the changes,
+n = 3 per cell unless noted. t1 was also used as the held-out check of an earlier round, so only t2
+is a strictly fresh task — and t2 exercises none of the new code.
+
+### A second batch: the first five tasks had stopped discriminating (eleven more tasks)
+
+After the round above, all five iteration tasks sat at one tool call — about 48k, the floor for a
+two-turn session. Seven new tasks covering other questions showed the MCP *above* plain `grep`
+again (86.6k against 74.5k), so the work continued on those. Same protocol; "before" is the state
+at the end of the previous section. e1–e6 and f1 were used to iterate, g1–g4 were held out.
+
+| Task | `grep` only | before | after |
+|---|--:|--:|--:|
+| e1 — each interface method → the tool class calling it | 74,163 | 100,691 | **49,317** |
+| e2 — types implementing `IDisposable` | 84,765 | 128,438 | **55,448** |
+| e3 — interface types a constructor takes | 60,896 | 87,037 | **49,042** |
+| e4 — test files a rename of an interface method would touch | 54,565 | 66,034 | **51,509** |
+| e5 — test methods referencing a class | 86,728 | 48,662 | 49,288 |
+| e6 — public/internal methods of a static class unused elsewhere | 85,700 | 88,677 | **58,229** |
+| f1 — apply a rename across the solution (8 files) | 70,491 | 115,702 ¹ | **82,111** |
+| g1 — types deriving from `DiagnosticAnalyzer` (held out) | 70,915 | 107,366 | **48,418** |
+| g2 — interface types another constructor takes (held out) | 60,602 | 56,598 | **48,802** |
+| g3 — main-project files a rename would touch (held out) | 40,586 | 52,546 | 55,294 |
+| g4 — apply another rename (5 files) (held out) | 73,431 ² | 104,407 | **75,884** |
+
+n = 3 per cell ("before" and `grep` on e1–e6: n = 2). All answers correct. ¹ With
+`ConfirmDestructiveWrites=false`, the documented setting for a host with no human: headless
+`claude -p` declines the write confirmation, and without the switch two sessions of three applied
+nothing and the third redid the rename by hand (286k). ² The three `grep` sessions also edited
+`CLAUDE.md`, which names the method in prose — arguably the better answer; `rename_symbol` reports
+C# lines only. The d1–d5 tasks replayed on the final code: 49.6k mean, 15 of 15 single call.
+
+What moved the numbers, by class:
+
+1. **A call that names one thing must not fail.** `System.IDisposable` was "ambiguous" with itself
+   (one symbol per `System.Runtime` version in a multi-targeted solution); `CodeFixService` was
+   ambiguous with a test-base property of the same name (now: a bare name shared by one type and
+   its namesake members is the type); a folder passed as `file` was "not found" (now a search
+   scope). Each cost one turn, about 24k tokens.
+2. **The always-loaded tool has to carry the answer.** `find_implementations` is deferred by Claude
+   Code, so "who implements `IDisposable`" went to `search_symbols('*')` and then `grep`.
+   `search_symbols{derivedFrom}` answers it in one call (e2, g1). `find_implementations` itself
+   returned 756 implementers for that interface, 748 of them from referenced assemblies; it is now
+   in-source only.
+3. **A type's answer is its members.** `get_symbol_info` on a class returned either its whole
+   source (840 lines) or no member at all. It now lists `members[]` and withholds the source of a
+   type over 80 lines (e3, g2).
+4. **One call per member is a fan-out the agent will not pay.** `find_references{members:true}`
+   covers every member of a type, each row naming its `target`, with a per-member summary
+   (signature, `references`, `fromOtherTypes`). With row data but no summary the agent still made a
+   second call for each member's accessibility (e6: 91.5k, then 58.2k).
+5. **Receipts for what a search or a write does not cover.** After a complete `find_references`
+   the agent grepped for string mentions, and once those were reported, for the classes
+   implementing the interface: `textMentions` and `implementations` together stop it (e4: 11 of 11
+   single call; with `implementations` alone 4 of 9). After an applied, compile-verified
+   `rename_symbol` it grepped for the old name: `oldNameMentions` stops it — but only once each
+   entry carried the line's text (bare `file:line`: 1 of 3; with text: 7 of 7).
+
+Two things to take from the method rather than the result. The after-the-fact question has to be
+**asked again after each fix**: the first answer named strings, the second implementers, and a
+receipt for one alone looked useless. And **every task has to be replayed after a description
+changes**: adding one parameter description made the agent pass a folder to an unrelated parameter
+(d3: 50k → 75k until folders were accepted), and shortening a description to fit the 165-word
+contract brought the string doubt back.
+
+Not replicated: g3. The held-out rename-impact task was already one call in two sessions of three
+before the change and costs slightly more after it (the response is larger); `grep` is cheapest
+there. What stays expensive: any task needing a deferred tool pays a `ToolSearch` turn (f1, g4).
+
+Limits, as before: one solution, one model, author-written tasks, n = 3. The held-out tasks were
+run once on the penultimate commit (60.1k) and once more on the final one (57.1k, reported above);
+the last change was made after seeing the first run.
+
 ## Does the compile gate change *quality*? (pre-registered; run once, inconclusive)
 
 Everything above measures cost. The line that matters most in it is this one: **quality was

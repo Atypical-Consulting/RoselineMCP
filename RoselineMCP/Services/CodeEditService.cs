@@ -453,6 +453,20 @@ public class CodeEditService : ICodeEditService
 
             response.Patch = patchBuilder.ToString();
 
+            // What a semantic rename leaves behind: the old name in comments, strings and longer
+            // identifiers (FooTests). Reported with the line's text, empty included: a bare file:line
+            // still sent the caller to the file to see what the line was.
+            foreach (var document in newSolution.Projects.SelectMany(p => p.Documents).DistinctBy(d => d.FilePath))
+            {
+                var text = await document.GetTextAsync(cancellationToken);
+                if (document.FilePath == null || !text.ToString().Contains(resolved.Name, StringComparison.Ordinal)) continue;
+                response.OldNameMentions.AddRange(text.Lines
+                    .Where(l => l.ToString().Contains(resolved.Name, StringComparison.Ordinal))
+                    .Select(l => $"{RelativePath(baseDirectory, document.FilePath)}:{l.LineNumber + 1}: {l.ToString().Trim()}"));
+            }
+
+            response.OldNameMentions = response.OldNameMentions.Order(StringComparer.Ordinal).Take(20).ToList();
+
             // Ahead of the write loop, never inside it: the loop is not atomic (see the guarantee
             // boundary in docs/API.md), so a rename that breaks a downstream project must be stopped
             // before the first file is touched rather than unwound after the fifth.

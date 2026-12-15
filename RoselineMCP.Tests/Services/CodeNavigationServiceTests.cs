@@ -103,6 +103,34 @@ public class CodeNavigationServiceTests
     }
 
     [Fact]
+    public async Task FindReferences_Names_The_Enclosing_Member_Of_Each_Use_Site()
+    {
+        var service = CreateService("Demo", ("Calc.cs",
+            "public class Calc { public static int Add(int a, int b) { return a + b; } } "
+            + "public class User { int _f = Calc.Add(1, 1); public User() { Calc.Add(2, 2); } "
+            + "public int Twice(int x) { return Calc.Add(x, x); } public int P => Calc.Add(3, 3); }"));
+
+        var result = await service.FindReferencesAsync("Demo", "Calc.Add", includeDefinition: false, 100, CancellationToken.None);
+
+        result.References.Select(r => r.Member).ShouldBe(["User._f", "User..ctor", "User.Twice", "User.P"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task FindReferences_Path_Keeps_Only_Files_Under_The_Prefix_And_Counts_After_It()
+    {
+        var service = CreateService("Demo",
+            ("src/Calc.cs", "public class Calc { public static int Add(int a, int b) { return a + b; } public int Twice(int x) { return Add(x, x); } }"),
+            ("tests/CalcTests.cs", "public class CalcTests { public int Runs() { return Calc.Add(1, 2); } }"));
+
+        var all = await service.FindReferencesAsync("Demo", "Calc.Add", includeDefinition: false, 100, CancellationToken.None);
+        var scoped = await service.FindReferencesAsync("Demo", "Calc.Add", includeDefinition: false, 100, CancellationToken.None, path: "./src/");
+
+        all.TotalReferences.ShouldBe(2);
+        scoped.TotalReferences.ShouldBe(1);
+        scoped.References.ShouldHaveSingleItem().Member.ShouldBe("Calc.Twice");
+    }
+
+    [Fact]
     public async Task FindImplementations_Interface_Returns_Implementors()
     {
         var service = CreateService("Demo", ("Repo.cs",
@@ -159,6 +187,144 @@ public class CodeNavigationServiceTests
 
         result.Callees.ShouldNotBeNull();
         result.Callees!.ShouldContain(n => n.FullName.Contains("Flow.Leaf"));
+    }
+
+    [Fact]
+    public async Task GetCallGraph_States_Truncated_Only_When_Max_Cut_The_Walk()
+    {
+        var service = CreateService("Demo", ("C.cs",
+            "public class C { void A() { } void B() { } void D() { } public void Root() { A(); B(); D(); System.Func<int> f = () => { A(); return 1; }; } }"));
+
+        var whole = await service.GetCallGraphAsync("Demo", "Root", "callees", 1, 50, CancellationToken.None);
+        var cut = await service.GetCallGraphAsync("Demo", "Root", "callees", 1, 2, CancellationToken.None);
+
+        whole.Truncated.ShouldBeFalse();
+        whole.Callees!.Select(n => n.FullName).ShouldBe(["C.A()", "C.B()", "C.D()"], ignoreOrder: true);
+        // A node at the depth limit is not expanded; that is not a truncation.
+        whole.Callees!.ShouldAllBe(n => !n.Truncated && n.Children == null);
+        cut.Truncated.ShouldBeTrue();
+        cut.Callees!.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task SearchSymbols_Implementations_Maps_Each_Type_To_Its_Implementers()
+    {
+        var service = CreateService("Demo", ("Repo.cs",
+            "public interface IRepo { } public interface IUnused { } public class SqlRepo : IRepo { } "
+            + "public class Host { private sealed class MemRepo : IRepo { } }"));
+
+        var plain = await service.SearchSymbolsAsync("Demo", "I*", null, ["interface"], 50, CancellationToken.None);
+        var mapped = await service.SearchSymbolsAsync("Demo", "I*", null, ["interface"], 50, CancellationToken.None, implementations: true);
+
+        plain.Symbols.ShouldAllBe(s => s.Implementations == null);
+        var repo = mapped.Symbols.Single(s => s.Name == "IRepo").Implementations!;
+        repo.Select(i => i.Name).ShouldBe(["MemRepo", "SqlRepo"]);
+        repo.ShouldAllBe(i => i.Kind == "class" && i.File!.EndsWith("Repo.cs"));
+        mapped.Symbols.Single(s => s.Name == "IUnused").Implementations.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task SearchSymbols_DerivedFrom_Matches_By_Name_Through_The_Base_Chain_Framework_Types_Included()
+    {
+        var service = CreateService("Demo", ("A.cs",
+            "public class Res : System.IDisposable { public void Dispose() { } } public class Sub : Res { } public class Plain { }"));
+
+        var result = await service.SearchSymbolsAsync("Demo", null, null, null, 50, CancellationToken.None, derivedFrom: "IDisposable");
+
+        result.Symbols.Select(s => s.Name).ShouldBe(["Res", "Sub"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task SearchSymbols_Folder_As_File_Is_A_Search_Scope()
+    {
+        var service = CreateService("Demo",
+            ("src/Contracts/IRepo.cs", "public interface IRepo { }"),
+            ("src/SqlRepo.cs", "public class SqlRepo : IRepo { } public interface IOther { }"));
+
+        var result = await service.SearchSymbolsAsync("Demo", null, "src/Contracts/", ["interface"], 50, CancellationToken.None);
+
+        result.Symbols.ShouldHaveSingleItem().Name.ShouldBe("IRepo");
+    }
+
+    [Fact]
+    public async Task FindImplementations_Of_A_Framework_Interface_Lists_In_Source_Types_Only()
+    {
+        var service = CreateService("Demo", ("A.cs", "public class Res : System.IDisposable { public void Dispose() { } }"));
+
+        var result = await service.FindImplementationsAsync("Demo", "System.IDisposable", 100, CancellationToken.None);
+
+        result.Implementations.ShouldHaveSingleItem().Name.ShouldBe("Res");
+    }
+
+    [Fact]
+    public async Task GetSymbolInfo_Bare_Name_Shared_By_A_Type_And_A_Property_Resolves_To_The_Type()
+    {
+        var service = CreateService("Demo", ("A.cs", "public class Color { } public class Pen { public Color Color { get; set; } }"));
+
+        var result = await service.GetSymbolInfoAsync("Demo", "Color", includeSource: false, CancellationToken.None);
+
+        result.Kind.ShouldBe("class");
+    }
+
+    [Fact]
+    public async Task GetSymbolInfo_Type_Lists_Member_Signatures_And_Withholds_Long_Source()
+    {
+        var filler = string.Join("\n", Enumerable.Range(0, CodeNavigationService.MaxTypeSourceLines).Select(i => $"    public int F{i};"));
+        var service = CreateService("Demo",
+            ("Small.cs", "public class Small { public Small(int size) { } public int Size => 1; }"),
+            ("Big.cs", $"public class Big\n{{\n{filler}\n}}"));
+
+        var small = await service.GetSymbolInfoAsync("Demo", "Small", includeSource: true, CancellationToken.None);
+        var big = await service.GetSymbolInfoAsync("Demo", "Big", includeSource: true, CancellationToken.None);
+
+        small.Members!.Count.ShouldBe(2);
+        small.Members.ShouldContain(m => m.Contains("Small(int size)"));
+        small.Source.ShouldNotBeNull();
+        big.Source.ShouldBeNull();
+        big.Members!.Count.ShouldBe(CodeNavigationService.MaxTypeSourceLines);
+        big.Notes!.ShouldContain(n => n.StartsWith("source omitted"));
+    }
+
+    [Fact]
+    public async Task FindReferences_Members_Covers_Every_Member_Of_A_Type()
+    {
+        var service = CreateService("Demo", ("A.cs",
+            "public static class Util { public static int Used() => Inner(); internal static int Idle() => 0; private static int Inner() => 1; } "
+            + "public class App { public int Run() => Util.Used(); }"));
+
+        var result = await service.FindReferencesAsync("Demo", "Util", includeDefinition: false, 100, CancellationToken.None, members: true);
+
+        result.References.Select(r => (r.Target, r.Member)).ShouldBe([("Inner", "Util.Used"), ("Used", "App.Run")]);
+        var targets = result.Targets!.ToDictionary(t => t.Name);
+        targets["Used"].FromOtherTypes.ShouldBe(1);
+        targets["Inner"].References.ShouldBe(1);
+        targets["Inner"].FromOtherTypes.ShouldBe(0);
+        targets["Idle"].References.ShouldBe(0);
+        targets["Idle"].Signature.ShouldContain("internal");
+    }
+
+    [Fact]
+    public async Task FindReferences_On_An_Interface_Member_Lists_Its_Implementing_Declarations()
+    {
+        var service = CreateService("Demo", ("A.cs",
+            "public interface IRepo { void Save(); } public class SqlRepo : IRepo { public void Save() { } public void Other() { } }"));
+
+        var onInterface = await service.FindReferencesAsync("Demo", "IRepo.Save", includeDefinition: false, 100, CancellationToken.None);
+        var onPlain = await service.FindReferencesAsync("Demo", "SqlRepo.Other", includeDefinition: false, 100, CancellationToken.None);
+
+        onInterface.Implementations!.ShouldHaveSingleItem().ShouldStartWith("SqlRepo.Save ");
+        onPlain.Implementations.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task FindReferences_Lists_The_Strings_And_Comments_Naming_The_Symbol()
+    {
+        var service = CreateService("Demo", ("A.cs",
+            "public class Calc\n{\n    // Twice wraps Add\n    public int Add(int a) => a;\n    public string Name => \"Add\";\n    public int AddAll() => Add(1);\n}"));
+
+        var result = await service.FindReferencesAsync("Demo", "Calc.Add", includeDefinition: false, 100, CancellationToken.None);
+
+        result.TextMentions.ShouldBe(["A.cs:3: // Twice wraps Add", "A.cs:5: public string Name => \"Add\";"]);
     }
 
     [Fact]

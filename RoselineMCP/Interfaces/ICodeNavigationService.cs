@@ -19,7 +19,9 @@ public interface ICodeNavigationService
         string? file,
         string[]? kinds,
         int max,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        bool implementations = false,
+        string? derivedFrom = null);
 
     /// <summary>
     /// Returns declaration metadata (kind, accessibility, modifiers, signature, base types,
@@ -52,7 +54,9 @@ public interface ICodeNavigationService
         string symbol,
         bool includeDefinition,
         int max,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        string? path = null,
+        bool members = false);
 
     /// <summary>
     /// Finds implementations of an interface (or interface member), overrides of a virtual/abstract

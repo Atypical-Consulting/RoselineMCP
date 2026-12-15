@@ -243,7 +243,16 @@ internal static class SymbolResolver
 
         // A constructor query that matched no constructor answers nothing, never the type that the
         // simple-name fallback would otherwise hand back (#305).
-        return constructorType != null ? new List<ISymbol>() : candidates;
+        if (constructorType != null)
+        {
+            return new List<ISymbol>();
+        }
+
+        // "Color Color": a bare name shared by one type and by members (typically a property named
+        // after its type) means the type. A member is reachable as Owner.Name; the type has no
+        // shorter spelling, and refusing the call cost every caller a round trip.
+        var types = candidates.OfType<INamedTypeSymbol>().ToList();
+        return types.Count == 1 && candidates.Count > 1 && !query.Contains('.') ? new List<ISymbol> { types[0] } : candidates;
     }
 
     /// <summary>
@@ -308,7 +317,7 @@ internal static class SymbolResolver
     /// Identity key for deduplicating the same declaration seen through different project
     /// compilations (where <see cref="SymbolEqualityComparer"/> treats the instances as unequal):
     /// the sorted set of in-source declaration locations (file path + span). Metadata-only symbols
-    /// fall back to assembly identity + parameter-qualified display name.
+    /// fall back to assembly name + parameter-qualified display name.
     /// </summary>
     public static string DeclarationKeyOf(ISymbol symbol)
     {
@@ -323,7 +332,9 @@ internal static class SymbolResolver
             return "src|" + string.Join("|", sourceLocations);
         }
 
-        return $"meta|{symbol.ContainingAssembly?.Identity.GetDisplayName()}|{symbol.ToDisplayString(FullNameWithParamsFormat)}";
+        // Assembly *name*, not identity: a multi-targeted solution sees System.IDisposable through
+        // two System.Runtime versions, and those are one symbol to the caller, not an ambiguity.
+        return $"meta|{symbol.ContainingAssembly?.Name}|{symbol.ToDisplayString(FullNameWithParamsFormat)}";
     }
 
     /// <summary>Projects a symbol into the compact <see cref="SymbolSummary"/> DTO.</summary>

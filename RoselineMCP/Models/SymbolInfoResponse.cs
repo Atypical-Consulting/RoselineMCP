@@ -63,7 +63,12 @@ public class SymbolInfoResponse
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? DefinitionLine { get; set; }
 
-    /// <summary>The exact source text of the symbol's declaration, included only when <c>includeSource</c> was requested; omitted otherwise.</summary>
+    /// <summary>For a type: the signature of every member it declares, in source order. Omitted for members.</summary>
+    [JsonPropertyName("members")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? Members { get; set; }
+
+    /// <summary>The exact source text of the symbol's declaration, included only when <c>includeSource</c> was requested; omitted otherwise, and for a type longer than 80 lines (see <c>members</c> and <c>notes</c>).</summary>
     [JsonPropertyName("source")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Source { get; set; }

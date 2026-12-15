@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Microsoft.CodeAnalysis;
+using CS = Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FindSymbols;
 using Microsoft.CodeAnalysis.Text;
@@ -69,8 +70,15 @@ public class CodeNavigationService : ICodeNavigationService
         string? file,
         string[]? kinds,
         int max,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool implementations = false,
+        string? derivedFrom = null)
     {
+        if (!string.IsNullOrWhiteSpace(derivedFrom) && string.IsNullOrWhiteSpace(query) && string.IsNullOrWhiteSpace(file))
+        {
+            query = "*";
+        }
+
         if (string.IsNullOrWhiteSpace(query) && string.IsNullOrWhiteSpace(file))
         {
             throw new ArgumentException("Provide a 'query' pattern to search symbols, or a 'file' to outline.");
@@ -81,11 +89,37 @@ public class CodeNavigationService : ICodeNavigationService
         {
             var kindFilter = NormalizeKinds(kinds);
 
+            var requestedFile = file;
+            // A folder ("src/Interfaces/") is a scope, not a file to outline: search under it.
+            var folder = file != null && (file.EndsWith('/') || file.EndsWith('\\') || (file.Contains('/') && Path.GetExtension(file).Length == 0))
+                ? file.Replace('\\', '/').TrimStart('.', '/').TrimEnd('/') + "/"
+                : null;
+            if (folder != null)
+            {
+                file = null;
+                query = string.IsNullOrWhiteSpace(query) ? "*" : query;
+            }
+
             var symbols = file != null
                 ? await OutlineFileAsync(loaded.Solution, loaded.Project, file, query, loaded.WorkspaceFailures, cancellationToken)
                 : await SearchSolutionAsync(loaded.Solution, loaded.Project, query!, cancellationToken);
 
+            if (folder != null)
+            {
+                symbols = symbols
+                    .Where(s => SymbolResolver.Relativize(SymbolResolver.LocationOf(s).File, loaded.BaseDirectory)
+                        ?.StartsWith(folder, StringComparison.OrdinalIgnoreCase) == true)
+                    .ToList();
+            }
+
             var filtered = symbols.Where(s => MatchesKinds(s, kindFilter)).ToList();
+
+            if (!string.IsNullOrWhiteSpace(derivedFrom))
+            {
+                // Matched by name against each type's own base chain and interfaces, so a framework
+                // type (System.IDisposable, Stream) works without being a symbol of this solution.
+                filtered = filtered.Where(s => s is INamedTypeSymbol t && InheritsFrom(t, derivedFrom.Trim())).ToList();
+            }
 
             var ordered = filtered
                 .OrderBy(s => SymbolResolver.LocationOf(s).Line ?? int.MaxValue)
@@ -96,8 +130,31 @@ public class CodeNavigationService : ICodeNavigationService
             // returns a lean per-symbol projection; a solution-wide search spans files and needs the
             // full summary (file + fully-qualified name).
             Func<ISymbol, SymbolSummary> toSummary = file != null ? LeanOutlineSummary : SymbolResolver.ToSummary;
-            var capped = ordered.Take(Math.Max(1, max)).Select(toSummary).ToList();
+            var kept = ordered.Take(Math.Max(1, max)).ToList();
+            var capped = kept.Select(toSummary).ToList();
             RelativizePaths(capped, loaded.BaseDirectory);
+
+            if (implementations)
+            {
+                // One call maps many types to their implementers, instead of one find_implementations each.
+                for (var i = 0; i < kept.Count; i++)
+                {
+                    if (kept[i] is not INamedTypeSymbol type) continue;
+                    var found = type.TypeKind == TypeKind.Interface
+                        ? await SymbolFinder.FindImplementationsAsync(type, loaded.Solution, transitive: true, projects: null, cancellationToken)
+                        : await SymbolFinder.FindDerivedClassesAsync(type, loaded.Solution, transitive: true, projects: null, cancellationToken);
+                    // Kind and file travel with each name: "is it a class, and in which project" is
+                    // otherwise a second call per implementer.
+                    capped[i].Implementations = found.Where(s => s.Locations.Any(l => l.IsInSource))
+                        .Select(s => new ImplementerRef
+                        {
+                            Name = s.Name,
+                            Kind = SymbolResolver.KindOf(s),
+                            File = SymbolResolver.Relativize(SymbolResolver.LocationOf(s).Item1, loaded.BaseDirectory)
+                        })
+                        .DistinctBy(r => (r.Name, r.File)).OrderBy(r => r.Name, StringComparer.Ordinal).ToList();
+                }
+            }
 
             return new SymbolSearchResponse
             {
@@ -105,7 +162,7 @@ public class CodeNavigationService : ICodeNavigationService
                 ResolvedPath = loaded.ResolvedPath,
                 Notes = await RestoreState.DescribeAsync(loaded.Solution, cancellationToken),
                 Query = query,
-                File = file,
+                File = requestedFile,
                 TotalFound = ordered.Count,
                 Truncated = ordered.Count > capped.Count,
                 Symbols = capped
@@ -219,6 +276,20 @@ public class CodeNavigationService : ICodeNavigationService
         }
     }
 
+    /// <summary>Longest type whose full source <c>get_symbol_info</c> returns; beyond it, signatures only.</summary>
+    public const int MaxTypeSourceLines = 80;
+
+    private static bool InheritsFrom(INamedTypeSymbol type, string name)
+    {
+        bool Is(INamedTypeSymbol t) => t.Name == name || t.ToDisplayString(SymbolResolver.FullNameFormat) == name;
+        for (var b = type.BaseType; b != null; b = b.BaseType)
+        {
+            if (Is(b)) return true;
+        }
+
+        return type.AllInterfaces.Any(Is);
+    }
+
     /// <inheritdoc/>
     public async Task<SymbolInfoResponse> GetSymbolInfoAsync(
         string? project,
@@ -265,6 +336,15 @@ public class CodeNavigationService : ICodeNavigationService
 
                 response.BaseTypes = baseTypes.Count > 0 ? baseTypes : null;
                 response.Interfaces = interfaces.Count > 0 ? interfaces : null;
+
+                // A type's members are what a caller asks a type for (its constructor's parameters,
+                // its public surface); without them the next step was a file read or a grep.
+                var members = namedType.GetMembers()
+                    .Where(m => !m.IsImplicitlyDeclared && m is not IMethodSymbol { AssociatedSymbol: not null } && m.Locations.Any(l => l.IsInSource))
+                    .OrderBy(m => SymbolResolver.LocationOf(m).Line ?? int.MaxValue)
+                    .Select(m => m.ToDisplayString(SymbolResolver.SignatureFormat))
+                    .ToList();
+                response.Members = members.Count > 0 ? members : null;
             }
 
             if (includeSource)
@@ -272,7 +352,19 @@ public class CodeNavigationService : ICodeNavigationService
                 var syntaxRef = resolved.DeclaringSyntaxReferences.FirstOrDefault();
                 if (syntaxRef != null)
                 {
-                    response.Source = (await syntaxRef.GetSyntaxAsync(cancellationToken)).ToString();
+                    var source = (await syntaxRef.GetSyntaxAsync(cancellationToken)).ToString();
+                    var lines = source.AsSpan().Count('\n') + 1;
+                    if (resolved is INamedTypeSymbol && lines > MaxTypeSourceLines)
+                    {
+                        // A whole service class is thousands of tokens the caller rarely wants;
+                        // the signatures answer most questions and name what to ask for next.
+                        (response.Notes ??= []).Add(
+                            $"source omitted: the type spans {lines} lines (limit {MaxTypeSourceLines}). members[] lists every signature; pass 'Type.Member' as symbol to read one body.");
+                    }
+                    else
+                    {
+                        response.Source = source;
+                    }
                 }
             }
 
@@ -488,49 +580,87 @@ public class CodeNavigationService : ICodeNavigationService
         string symbol,
         bool includeDefinition,
         int max,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? path = null,
+        bool members = false)
     {
         using var loaded = await _projectLoader.LoadAsync(project, cancellationToken);
         try
         {
             var resolved = await SymbolResolver.ResolveOrThrowAsync(loaded.Solution, loaded.Project, symbol, cancellationToken);
 
-            var referenced = await SymbolFinder.FindReferencesAsync(resolved, loaded.Solution, cancellationToken);
+            // members: one search per declared member of a type, each row naming its target, so
+            // "who calls each method of this interface" is one call instead of one per member.
+            var byMember = members && resolved is INamedTypeSymbol;
+            var targets = byMember
+                ? ((INamedTypeSymbol)resolved).GetMembers()
+                    .Where(m => !m.IsImplicitlyDeclared && m is not INamedTypeSymbol && m is not IMethodSymbol { AssociatedSymbol: not null })
+                    .ToList()
+                : [resolved];
 
-            var locations = new List<Location>();
-            foreach (var reference in referenced)
+            var locations = new List<(Location Location, string? Target)>();
+            foreach (var target in targets)
             {
-                if (includeDefinition)
+                foreach (var reference in await SymbolFinder.FindReferencesAsync(target, loaded.Solution, cancellationToken))
                 {
-                    locations.AddRange(reference.Definition.Locations.Where(l => l.IsInSource));
-                }
+                    if (includeDefinition)
+                    {
+                        locations.AddRange(reference.Definition.Locations.Where(l => l.IsInSource).Select(l => (l, byMember ? target.Name : null)));
+                    }
 
-                locations.AddRange(reference.Locations
-                    .Where(l => !l.IsImplicit && l.Location.IsInSource)
-                    .Select(l => l.Location));
+                    locations.AddRange(reference.Locations
+                        .Where(l => !l.IsImplicit && l.Location.IsInSource)
+                        .Select(l => (l.Location, byMember ? target.Name : null)));
+                }
             }
 
             // A multi-targeted project is one Roslyn project per target framework, so the same use
             // site comes back once per project that holds the file: report it once.
             var ordered = locations
-                .DistinctBy(l => (l.GetLineSpan().Path, l.SourceSpan))
-                .Select(ToReferenceLocation)
-                .OrderBy(r => r.File, StringComparer.Ordinal)
+                .DistinctBy(l => (l.Location.GetLineSpan().Path, l.Location.SourceSpan, l.Target))
+                .Select(l =>
+                {
+                    var row = ToReferenceLocation(l.Location);
+                    row.Target = l.Target;
+                    return row;
+                })
+                .OrderBy(r => r.Target, StringComparer.Ordinal)
+                .ThenBy(r => r.File, StringComparer.Ordinal)
                 .ThenBy(r => r.Line)
                 .ToList();
 
+            // Relativize before filtering: `path` is a prefix of the file as the caller sees it.
+            RelativizePaths(ordered, loaded.BaseDirectory);
+            if (!string.IsNullOrWhiteSpace(path))
+            {
+                var prefix = path.Replace('\\', '/').TrimStart('.', '/');
+                ordered = ordered.Where(r => r.File.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList();
+            }
+
             var capped = ordered.Take(Math.Max(1, max)).ToList();
-            RelativizePaths(capped, loaded.BaseDirectory);
 
             return new ReferencesResponse
             {
+                Implementations = byMember ? null : await FindImplementingDeclarationsAsync(loaded, resolved, path, cancellationToken),
+                TextMentions = byMember ? null : await FindTextMentionsAsync(loaded, resolved.Name, path, cancellationToken),
                 ResolvedPath = loaded.ResolvedPath,
                 Notes = await RestoreState.DescribeAsync(loaded.Solution, cancellationToken),
                 Symbol = resolved.Name,
                 FullName = resolved.ToDisplayString(SymbolResolver.FullNameFormat),
                 TotalReferences = ordered.Count,
                 Truncated = ordered.Count > capped.Count,
-                References = capped
+                References = capped,
+                // Counted on the filtered rows, before the cap: with `path`, 0 means "not from there".
+                // The signature carries the accessibility, which is what "unused public API" needs.
+                Targets = byMember
+                    ? targets.GroupBy(t => t.Name).Select(g => new ReferenceTarget
+                    {
+                        Name = g.Key,
+                        Signature = g.First().ToDisplayString(SymbolResolver.SignatureFormat),
+                        References = ordered.Count(r => r.Target == g.Key),
+                        FromOtherTypes = ordered.Count(r => r.Target == g.Key && r.Member?.StartsWith(resolved.Name + ".", StringComparison.Ordinal) != true)
+                    }).ToList()
+                    : null
             };
         }
         catch (Exception ex)
@@ -541,6 +671,73 @@ public class CodeNavigationService : ICodeNavigationService
             await RestoreState.StampAsync(ex, loaded.Solution, cancellationToken);
             throw;
         }
+    }
+
+    /// <summary>
+    /// String literals and comments naming <paramref name="name"/> as a whole word: what a
+    /// reference search cannot bind (reflection, string-based use, prose). Reported with the line's
+    /// text, empty included, so the caller need not grep to rule them out. First 10.
+    /// </summary>
+    private static async Task<List<string>> FindTextMentionsAsync(
+        LoadedProject loaded, string name, string? path, CancellationToken cancellationToken)
+    {
+        var prefix = string.IsNullOrWhiteSpace(path) ? null : path.Replace('\\', '/').TrimStart('.', '/');
+        var word = new System.Text.RegularExpressions.Regex($@"(?<!\w){System.Text.RegularExpressions.Regex.Escape(name)}(?!\w)");
+        var mentions = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var document in loaded.Solution.Projects.SelectMany(p => p.Documents).DistinctBy(d => d.FilePath))
+        {
+            if (document.FilePath == null) continue;
+            var file = SymbolResolver.Relativize(document.FilePath, loaded.BaseDirectory) ?? document.FilePath;
+            if (prefix != null && !file.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+            var text = await document.GetTextAsync(cancellationToken);
+            if (!text.ToString().Contains(name, StringComparison.Ordinal)) continue;
+
+            var root = await document.GetSyntaxRootAsync(cancellationToken);
+            if (root == null) continue;
+            var spans = root.DescendantTokens()
+                .Where(t => t.RawKind is (int)CS.SyntaxKind.StringLiteralToken or (int)CS.SyntaxKind.InterpolatedStringTextToken
+                    or (int)CS.SyntaxKind.SingleLineRawStringLiteralToken or (int)CS.SyntaxKind.MultiLineRawStringLiteralToken)
+                .Select(t => t.Span)
+                .Concat(root.DescendantTrivia()
+                    .Where(t => t.RawKind is (int)CS.SyntaxKind.SingleLineCommentTrivia or (int)CS.SyntaxKind.MultiLineCommentTrivia)
+                    .Select(t => t.Span));
+            foreach (var span in spans)
+            {
+                foreach (System.Text.RegularExpressions.Match match in word.Matches(text.ToString(span)))
+                {
+                    var line = text.Lines.GetLineFromPosition(span.Start + match.Index);
+                    mentions.Add($"{file}:{line.LineNumber + 1}: {line.ToString().Trim()}");
+                }
+            }
+        }
+
+        return mentions.Take(10).ToList();
+    }
+
+    /// <summary>
+    /// The declarations that implement or override <paramref name="symbol"/> — not use sites, so
+    /// absent from the rows, yet a rename or signature change edits them too. <c>null</c> for a
+    /// symbol that cannot be implemented or overridden; an empty list says there are none.
+    /// </summary>
+    private static async Task<List<string>?> FindImplementingDeclarationsAsync(
+        LoadedProject loaded, ISymbol symbol, string? path, CancellationToken cancellationToken)
+    {
+        if (symbol is not (IMethodSymbol or IPropertySymbol or IEventSymbol)
+            || !(symbol.ContainingType?.TypeKind == TypeKind.Interface || symbol.IsVirtual || symbol.IsAbstract || symbol.IsOverride))
+        {
+            return null;
+        }
+
+        var prefix = string.IsNullOrWhiteSpace(path) ? null : path.Replace('\\', '/').TrimStart('.', '/');
+        var found = (await SymbolFinder.FindImplementationsAsync(symbol, loaded.Solution, projects: null, cancellationToken))
+            .Concat(await SymbolFinder.FindOverridesAsync(symbol, loaded.Solution, projects: null, cancellationToken));
+        return found
+            .Select(s => (Symbol: s, Location: SymbolResolver.LocationOf(s)))
+            .Where(x => x.Location.File != null)
+            .Select(x => (x.Symbol, File: SymbolResolver.Relativize(x.Location.File, loaded.BaseDirectory)!, x.Location.Line))
+            .Where(x => prefix == null || x.File.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            .Select(x => $"{x.Symbol.ContainingType?.Name}.{x.Symbol.Name} {x.File}:{x.Line}")
+            .Distinct().OrderBy(x => x, StringComparer.Ordinal).ToList();
     }
 
     private static ReferenceLocation ToReferenceLocation(Location location)
@@ -561,8 +758,36 @@ public class CodeNavigationService : ICodeNavigationService
         {
             File = span.Path,
             Line = span.StartLinePosition.Line + 1,
+            Member = EnclosingMemberOf(location),
             Snippet = snippet
         };
+    }
+
+    /// <summary>
+    /// <c>Type.Member</c> of the declaration a location sits in — what "who uses this" actually asks
+    /// for. Syntax only (no semantic model): the nearest member declaration and its nearest type.
+    /// Null at type or namespace level (a base list, an attribute on a type, a using directive).
+    /// </summary>
+    private static string? EnclosingMemberOf(Location location)
+    {
+        var node = location.SourceTree?.GetRoot().FindNode(location.SourceSpan);
+        var member = node?.AncestorsAndSelf().FirstOrDefault(n =>
+            n is BaseMethodDeclarationSyntax or BasePropertyDeclarationSyntax or BaseFieldDeclarationSyntax);
+        var name = member switch
+        {
+            MethodDeclarationSyntax m => m.Identifier.ValueText,
+            ConstructorDeclarationSyntax => ".ctor",
+            PropertyDeclarationSyntax p => p.Identifier.ValueText,
+            EventDeclarationSyntax e => e.Identifier.ValueText,
+            BaseFieldDeclarationSyntax f => f.Declaration.Variables.FirstOrDefault()?.Identifier.ValueText,
+            IndexerDeclarationSyntax => "this[]",
+            OperatorDeclarationSyntax o => "operator " + o.OperatorToken.ValueText,
+            _ => null // conversion operators, destructors, type-level sites: no useful short name
+        };
+        if (name is null) return null;
+
+        var type = member!.Ancestors().OfType<BaseTypeDeclarationSyntax>().FirstOrDefault()?.Identifier.ValueText;
+        return type is null ? name : $"{type}.{name}";
     }
 
     /// <inheritdoc/>
@@ -603,7 +828,10 @@ public class CodeNavigationService : ICodeNavigationService
                     $"find_implementations expects an interface, class, or member symbol, but '{symbol}' is a {SymbolResolver.KindOf(resolved)}.");
             }
 
+            // In-source only: for a framework interface (IDisposable) SymbolFinder also returns every
+            // implementer in every referenced assembly - 756 rows here, 8 of them the caller's.
             var ordered = results
+                .Where(s => s.Locations.Any(l => l.IsInSource))
                 .Distinct(SymbolEqualityComparer.Default)
                 .Cast<ISymbol>()
                 .OrderBy(s => s.ToDisplayString(SymbolResolver.FullNameFormat), StringComparer.Ordinal)
@@ -684,6 +912,10 @@ public class CodeNavigationService : ICodeNavigationService
                     new HashSet<string> { response.FullName }, budget, cancellationToken);
             }
 
+            // Always stated, true or false: an absent flag reads as "unknown", and an agent that
+            // cannot tell whether the list is whole re-reads the method to check.
+            response.Truncated = budget.Cut;
+
             var baseDir = loaded.BaseDirectory;
             RelativizePaths(response.Callers, baseDir);
             RelativizePaths(response.Callees, baseDir);
@@ -711,7 +943,7 @@ public class CodeNavigationService : ICodeNavigationService
 
         foreach (var caller in callers)
         {
-            if (budget.Remaining <= 0) break;
+            if (budget.Remaining <= 0) { budget.Cut = true; break; }
 
             var callingSymbol = caller.CallingSymbol;
             var node = ToNode(callingSymbol);
@@ -729,10 +961,8 @@ public class CodeNavigationService : ICodeNavigationService
                 node.Children = await BuildCallersAsync(callingMethod, solution, depth - 1, path, budget, cancellationToken);
                 path.Remove(key);
             }
-            else
-            {
-                node.Truncated = true;
-            }
+            // At the depth limit the node is simply not expanded: `children` is absent. `truncated`
+            // is kept for a cycle, where an edge really was cut.
 
             nodes.Add(node);
         }
@@ -748,7 +978,7 @@ public class CodeNavigationService : ICodeNavigationService
 
         foreach (var callee in callees)
         {
-            if (budget.Remaining <= 0) break;
+            if (budget.Remaining <= 0) { budget.Cut = true; break; }
             budget.Remaining--;
 
             var node = ToNode(callee);
@@ -764,10 +994,8 @@ public class CodeNavigationService : ICodeNavigationService
                 node.Children = await BuildCalleesAsync(callee, solution, depth - 1, path, budget, cancellationToken);
                 path.Remove(key);
             }
-            else
-            {
-                node.Truncated = true;
-            }
+            // At the depth limit the node is simply not expanded: `children` is absent. `truncated`
+            // is kept for a cycle, where an edge really was cut.
 
             nodes.Add(node);
         }
@@ -1027,5 +1255,8 @@ public class CodeNavigationService : ICodeNavigationService
     private sealed class Counter
     {
         public int Remaining { get; set; }
+
+        /// <summary>Set when <c>max</c> stopped the walk with nodes left to visit.</summary>
+        public bool Cut { get; set; }
     }
 }
