@@ -1,12 +1,11 @@
 using System.Text.Json.Serialization;
-using RoselineMCP.Interfaces;
 
 namespace RoselineMCP.Models;
 
 /// <summary>
 /// Response model for code fix application operations.
 /// </summary>
-public class ApplyFixesResponse : IWriteToolResponse
+public class ApplyFixesResponse
 {
     /// <summary>
     /// Name of the project where fixes were applied.
@@ -92,7 +91,7 @@ public class ApplyFixesResponse : IWriteToolResponse
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AnalyzerLoadReport? AnalyzerLoad { get; set; }
 
-    /// <inheritdoc />
+    /// <summary>Whether this response carries anything to write.</summary>
     [JsonIgnore]
     public bool HasChanges => ChangedFiles.Count > 0;
 }

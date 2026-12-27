@@ -44,22 +44,15 @@ const groupBlurb: Record<string, string> = {
         <p style="margin:0"><strong>Read-only by default.</strong> The {readToolPhrase} and the
           diagnostics/patch tools never touch disk. The {writeToolPhrase} ({writeTools.map((t, i) => <Fragment>{i > 0 && ', '}<code>{t.name}</code></Fragment>)})
           default{writeToolAgreement.s} to <code>previewOnly: true</code> — {writeToolAgreement.pronoun} return{writeToolAgreement.s} a diff and write nothing unless
-          you pass <code>previewOnly: false</code>, and even then {writeToolAgreement.pronoun} <strong>ask{writeToolAgreement.s} your client to confirm</strong> via
-          MCP elicitation before writing (declining downgrades the call to a preview). So does
-          leaving the prompt unanswered: the round-trip is
-          bounded by <code>RoselineMCP:ConfirmDestructiveWritesTimeout</code> (default 5 minutes), after which
-          the call returns a preview rather than writing or hanging. That
-          confirmation can be switched off for unattended hosts
-          with <code>RoselineMCP:ConfirmDestructiveWrites=false</code>, leaving the explicit <code>previewOnly: false</code> and the
-          write-target check below as the guards.</p>
+          you pass <code>previewOnly: false</code>.</p>
         <p style="margin:.8rem 0 0">Every write is <strong>compile-verified</strong> first: the candidate change is compiled in memory and
           refused (<code>applied: false</code>, nothing written, the diff and the introduced errors returned) when it introduces a
           compiler error. Pre-existing errors do not block it, and a project that was never restored is left out of the verdict
           and named in a note. <code>allowIntroducedErrors: true</code> is the override.</p>
         <p style="margin:.8rem 0 0"><strong>Write-target ambiguity is refused.</strong> A write (<code>previewOnly: false</code>)
           whose <code>project</code> is not an absolute path (omitted, a bare name, a relative path) fails with a <code>ValidationError</code> when
-          the resolved checkout is, or has, a linked git worktree, before anything is elicited or written. Reads and
-          previews are untouched; an absolute <code>project</code> is never refused. The operator switch above does not reach this check.</p>
+          the resolved checkout is, or has, a linked git worktree, before anything is written. Reads and
+          previews are untouched; an absolute <code>project</code> is never refused.</p>
       </div>
 
       <div class="note" style="margin:1.6rem 0">
@@ -104,7 +97,6 @@ const groupBlurb: Record<string, string> = {
                   <span class={`pill ${t.kind === 'write' ? 'write' : 'read'}`}>{kindLabel[t.kind]}</span>
                   {t.progress && <span class="pill cap">progress</span>}
                   {t.verifies && <span class="pill cap" title="Compiles the candidate change in memory before writing and refuses it when it introduces compiler errors — the diff and the errors come back with applied:false. Pass allowIntroducedErrors:true to override.">verifies</span>}
-                  {t.confirms && <span class="pill cap" title="Asks your client to confirm via MCP elicitation before writing — unless the operator set RoselineMCP:ConfirmDestructiveWrites=false. A prompt nobody answers expires after 5 minutes into a preview, never a write.">confirms</span>}
                 </div>
                 <div class="rc-title">{t.title}</div>
                 <p class="rc-sum">{t.summary}</p>
@@ -128,7 +120,7 @@ const groupBlurb: Record<string, string> = {
   </section>
 
   <style>
-    /* Long config keys (RoselineMCP:ConfirmDestructiveWritesTimeout) must wrap on a phone, not widen the page. */
+    /* Long inline code must wrap on a phone, not widen the page. */
     .note code { overflow-wrap: anywhere; }
     /* response-envelope callout */
     .envelope { background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--teal);

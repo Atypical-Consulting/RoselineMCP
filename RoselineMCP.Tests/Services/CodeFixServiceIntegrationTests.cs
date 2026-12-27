@@ -402,12 +402,8 @@ public class CodeFixServiceIntegrationTests : IDisposable
         }
 
         /// <summary>
-        /// The claim the <c>apply_fixes</c> confirmation prompt makes when it names a solution — that
-        /// fixes land on the solution's <em>primary project</em> and not on the solution — asserted
-        /// against a real workspace rather than against the wording. The prompt is built from a path
-        /// alone, before anything is loaded, so nothing in the elicitation tests can reach
-        /// <c>SelectPrimaryProject</c>; without this, widening <c>CodeFixService</c> to fix every
-        /// project would leave the sentence understating the write with every test still green.
+        /// Given a solution, fixes land on its <em>primary project</em> and not on the whole solution —
+        /// asserted against a real workspace.
         /// </summary>
         /// <remarks>
         /// The solution is named <c>App.sln</c> deliberately: <c>SelectPrimaryProject</c> prefers the
@@ -461,8 +457,7 @@ public class CodeFixServiceIntegrationTests : IDisposable
 
     /// <summary>
     /// <c>apply_fixes</c> fixes <em>one</em> project of a solution — the anchor
-    /// <c>SelectPrimaryProject</c> picks — and the confirmation prompt says so. These tests are
-    /// about that scope as an invariant of the service rather than a sentence in a prompt: what
+    /// <c>SelectPrimaryProject</c> picks. These tests are about that scope as an invariant of the service: what
     /// the write loop is allowed to touch, and what the response says about the projects it left
     /// alone (#156).
     /// </summary>
@@ -561,9 +556,7 @@ public class CodeFixServiceIntegrationTests : IDisposable
         }
 
         /// <summary>
-        /// The single-project scope travels in the response, not only in the confirmation prompt —
-        /// which <c>previewOnly: true</c> (the default), a client without elicitation, and
-        /// <c>ConfirmDestructiveWrites = false</c> (the documented CI setting) all skip. A caller
+        /// The single-project scope travels in the response, preview or not. A caller
         /// that fixed one project of three must be able to tell "the others were clean" from "the
         /// others were never looked at".
         /// </summary>

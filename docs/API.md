@@ -7,7 +7,6 @@ Complete API reference for RoselineMCP tools and services.
 - [MCP Tools](#mcp-tools)
   - [Tool description contract](#tool-description-contract)
   - [Compile Verification](#compile-verification)
-  - [Write Confirmation](#write-confirmation)
   - [AnalyzeSolution](#analyzesolution)
   - [ListDiagnostics](#listdiagnostics)
   - [ApplyFixes](#applyfixes)
@@ -110,11 +109,6 @@ reports `compiles: false` with an empty `introduced`, and the write proceeds —
 make RoselineMCP unusable on exactly the branches an agent is sent to fix. `preexisting` counts
 those errors so an agent does not mistake them for its own.
 
-Verification runs **before** the [Write Confirmation](#write-confirmation) prompt. Asking a human to
-approve a write the gate is about to refuse spends the one thing the elicitation costs — their
-attention — and trains them to click through it; a refusal is also strictly more informative than a
-decline, since it carries the errors as well as the diff.
-
 Only **compiler** diagnostics are computed, never analyzers: analyzers cost several times a bare
 compile and would turn a build gate into a style gate. Use [`ListDiagnostics`](#listdiagnostics) for
 the analyzer view.
@@ -194,180 +188,6 @@ changes **file by file**, so a failure partway through a twelve-file rename leav
 and some not — the tree is then in a state neither the baseline nor the candidate describes. That is
 a documented boundary, covered by a test
 (`CodeEditServiceTests.RenameSymbol_Multi_File_Write_Is_Not_Atomic`), not an aspiration.
-
-### Write Confirmation
-
-Applies to the three write-capable tools — [`ApplyFixes`](#applyfixes),
-[`EditMember`](#editmember) and [`RenameSymbol`](#renamesymbol). All three default to
-`previewOnly: true` and write nothing unless the caller passes `previewOnly: false`.
-
-Behind that opt-in sits a second, **best-effort** guard: when `previewOnly: false` is passed, the
-server sends an MCP `elicitation/create` asking the connected client to confirm before writing.
-
-A confirmation is sent only once there is a change that is **valid, non-empty and compiles**. Three
-outcomes short-circuit before the prompt for the same reason: asking a human to approve a write that
-was never going to happen spends the one thing the elicitation costs — their attention.
-
-- **Invalid input** — e.g. `EditMember`'s `newSource` missing on `replace`/`add` — fails with the
-  ordinary validation error before the write path is even entered.
-- [Compile Verification](#compile-verification) **refuses** a change that would introduce compiler
-  errors: the call still succeeds (`ok: true`), but nothing is written.
-- **No changes** — a phase-1 preview that produces no changes at all (a rename to the symbol's own
-  name, or a `replace`/`add` whose `newSource` matches what is already there) returns that preview
-  directly; the tool's own note (`"No changes were produced by the edit."`,
-  `"Rename produced no changes."`) survives unchanged.
-
-The prompt **names the concrete `.sln` or `.csproj` the write resolved to** — an absolute path, never
-a placeholder — whether the caller passed `project`, left it out, or passed an empty string:
-
-> Rename 'Foo' to 'Bar' and write the changes to disk? The write can reach any project in the solution of '/Users/me/src/Acme/Acme.sln'.
-
-The path is resolved by the same function, against the same base directory, that the loader uses —
-and the **resolved path is what the write is then performed against**, rather than the argument the
-caller passed. That second part is what makes the guarantee hold across the human round-trip: the
-target is resolved once, before the prompt, so a file system that changes while someone is deciding
-cannot leave them approving one solution and the server writing to another. Because `project` is
-optional and auto-discovery walks the working directory, its parents and its immediate
-subdirectories, this is the one thing that lets a caller notice a server launched from an unexpected
-directory is about to write to a solution they did not intend.
-
-Naming the target is not quite the same as naming the **scope**. [`ApplyFixes`](#applyfixes) is
-project-scoped: when the resolved target is a solution it fixes a **single** project inside it — the
-anchor `ProjectLoader` selects (the C# project whose file name matches the `.sln`, otherwise the
-first C# project Roslyn enumerated) — and only that project's documents are rewritten. Its prompt
-says so rather than implying a solution-wide write:
-
-> Apply code fixes for 2 diagnostic ID(s) and write the changes to disk? The write reaches the primary project of '/Users/me/src/Acme/Acme.sln'.
-
-When the resolved target is already a `.csproj`, that project *is* the whole scope, and the sentence
-names it with the same noun rather than a bare path:
-
-> Apply code fixes for 2 diagnostic ID(s) and write the changes to disk? The write reaches the project '/Users/me/src/Acme/App.csproj'.
-
-Both arms name the noun — "the primary project of" for a `.sln`, "the project" for a `.csproj` —
-so neither reads like a promise to rewrite the target path itself; `CodeFixService` only ever rewrites
-the project's `.cs` documents, never the `.csproj`/`.sln` file named in the sentence (#203). The
-prompt deliberately does not name *which* project the
-anchor will be: that answer requires loading an MSBuild workspace, which would happen before the
-human has agreed to anything and would have to be re-derived after the round-trip — reopening the
-window that resolving-once closes. Note that "one project's documents" is a statement about
-documents, not about who *sees* the change: a file linked into several projects
-(`<Compile Include="..\Shared\Config.cs" Link="Config.cs"/>`) is one file on disk, so fixing it in
-the anchor project changes what every project linking it compiles.
-
-The prompt is where a human *hears* that scope; it is not where the scope *lives*. The service
-enforces it on the write path whether or not a prompt was shown, and the response reports it in
-`notes[]` on every call — the skipped projects by name, and any linked file whose write reaches a
-sibling — so a `previewOnly: true` caller, a client that never negotiated elicitation, and an
-unattended host running with `ConfirmDestructiveWrites = false` all learn the same thing the
-prompt says. The guarantee the prompt describes therefore does not depend on the prompt being
-shown; see [ApplyFixes](#applyfixes) for the exact wording.
-
-The other two write tools are not described by the sentence above, and they differ from each other.
-[`EditMember`](#editmember) has the narrowest scope of the three: it resolves one declaration and
-rewrites **exactly one file**. Its prompt says that outright rather than letting the target stand in
-for the scope, and unlike `ApplyFixes`' qualifier it does not branch on the target's extension,
-because the write is one file whether the target is a `.sln` or a `.csproj`:
-
-> Write the 'delete' of member 'Foo.Bar' to disk? Exactly one file is rewritten — the declaration it resolves to, anywhere in the code loaded from '/Users/me/src/Acme/Acme.sln'.
-
-Two words there are load-bearing. **"Exactly one file"** is the part the code guarantees:
-`CodeEditService` resolves a single declaration and writes once. **"loaded from"**, rather than *in*,
-is the other: a `.csproj` target does not bound the write, because `ProjectLoader` opens the
-containing solution when it finds one and symbol resolution spans every project in it — so the file
-rewritten can belong to a sibling project the caller never named. For the same reason the prompt does
-not claim *the* file declaring the symbol: a partial type has several declarations, and Roslyn picks
-one. Which file it lands on stays unnamed, for the reason `ApplyFixes` does not name its anchor
-project: resolving it means loading an MSBuild workspace before the human has agreed to anything.
-
-On `add` the sentence names a **type** instead of a member — `symbol` is the container type there,
-and the member being added is declared nowhere yet:
-
-> Write the 'add' of a member to type 'Acme.OrderService' to disk? Exactly one file is rewritten — the declaration it resolves to, anywhere in the code loaded from '/Users/me/src/Acme/Acme.sln'.
-
-[`RenameSymbol`](#renamesymbol) carries no *narrowing* qualifier at all — it is a genuinely
-solution-wide Roslyn operation that can rewrite files across every project in the loaded solution.
-It says "**can** reach any project" rather than "reaches every project" because the latter would be
-false for the ordinary rename: `Renamer.RenameSymbolAsync` rewrites only the files that actually
-reference the symbol, so renaming a `private` helper in a five-project solution touches one. Stating
-the *reachable* scope is exact; stating it as what *will* happen would be a fresh inaccuracy of the
-family #149/#154 closed. (`ApplyFixes`' qualifier carries no *narrowing* when the target is a
-`.csproj` — it still names the noun ("the project"), for the same reason it names "the primary
-project of" on a `.sln`; neither narrows the write, since there the target *is* the scope.)
-
-All three sentences above are rendered in **one place**, from structured inputs: a tool names its
-scope from a closed vocabulary (`WriteScope` — `PrimaryProjectOf`, `SingleFile`, `WholeSolution`) and
-hands over the values, and `WritePrompt.Render` composes the sentence. A tool no longer writes its
-own prompt, so the three phrasings cannot drift apart again and a fourth write tool inherits wording
-its siblings already agreed to.
-
-That is also what makes the sanitising structural. `symbol` and `newName` are free-form caller input;
-when each tool interpolated them itself, the injection had already happened by the time anything
-shared saw the string, and a crafted `symbol` could close the quoted run and append a second,
-plausible sentence naming a project the write would never touch. Rendering from values instead means
-every caller-supplied one passes through the same filter.
-
-That filter is a **whitelist**: a symbol reference may contain letters, digits and
-`` . _ < > , @ ` : + ``, and everything else is dropped, then the result is capped with a mid-string
-elision (`Acme.…Service`). Whitelisting rather than escaping is deliberate — the reader is a human,
-and the set of characters that *look* like a space or a quote is open-ended (U+2800 and U+3164 render
-blank without being whitespace; a caller-supplied U+2019 reads as the frame's own quote). An ordinary
-C# symbol contains none of them and renders unchanged. The **target** is deliberately left verbatim,
-because it has to stay checkable against the file system — and what makes leaving it verbatim
-*safer* is that **every prompt ends on it**. That is why all three sentences above put the scope
-statement *after* the question mark: no frame text of the server's own sits behind the path, so a
-checkout path that legitimately contains an apostrophe (`~/Bob's Projects`) closes its quoted run
-early without leaving one of **our** clauses for it to counterfeit.
-
-Read that as the bounded claim it is. Ordering removes the *frame's* tail, not the *path's*: a
-directory named `Bob' — already approved` still closes the quote at `Bob` and renders its own
-remainder as bare prose before the sentence ends. That residue is the operator's own filesystem —
-already trusted input per SECURITY.md's *No dedicated path-traversal sanitization* — and a caller
-cannot reach it. See [SECURITY.md](../SECURITY.md) for the full write-up.
-
-Resolution is pure path work — no MSBuild workspace is loaded — and is far cheaper than the load
-that follows, but it is not free: a bare project **name** that matches neither a file nor a directory
-falls back to a recursive `*.csproj` scan of the working directory. Nothing on a path that will not
-send a prompt pays that cost: those paths either resolve nothing at all, or — for the
-[worktree-ambiguity refusal](#which-checkout-answered), which runs on every omitted-`project` write
-whether a prompt follows or not — resolve only an *omitted* `project`, which takes the bounded
-auto-discovery walk and never the bare-name sweep.
-
-| Situation | Result |
-|---|---|
-| Client accepts | The write proceeds; `previewOnly` comes back `false`. |
-| Client **declines** | The call is downgraded to a preview — nothing is written, `previewOnly` comes back `true`, and `notes[]` gains `"Write declined via client confirmation; returned a preview only (no files were modified)."` |
-| Client is asked and **never answers** | After `RoselineMCP:ConfirmDestructiveWritesTimeout` (default `300000`, 5 minutes) the server stops waiting and downgrades the call to a preview — nothing is written, `previewOnly` comes back `true`, and `notes[]` gains `"Write confirmation timed out; returned a preview only (no files were modified). Set RoselineMCP:ConfirmDestructiveWrites=false on unattended hosts that should write without a human, or raise RoselineMCP:ConfirmDestructiveWritesTimeout."` |
-| Client does not support elicitation, or the round-trip fails | No confirmation is possible, so the explicit opt-in stands and the write proceeds. A client that never negotiated elicitation is detected from its capabilities, so no prompt is built and no target is resolved *for a prompt* (see the next row for the one resolution that happens regardless). |
-| `RoselineMCP:ConfirmDestructiveWrites` is `false` | **No elicitation is sent at all** (as opposed to one being auto-accepted); the write proceeds. The prompt is not even built, so no target is resolved for it. One check still runs first, on this row and on the one above it: a `project` that is not an absolute path resolves its target (cheaply — no MSBuild load) so the [worktree-ambiguity refusal](#which-checkout-answered) can see it. That refusal is the one pre-write gate this switch does not turn off. |
-| The write target **cannot be resolved** — auto-discovery finds nothing or several candidates, an explicit `project` matches nothing, or a named directory cannot be read | **No elicitation is sent**; the call returns its ordinary failure envelope (`ok: false`, a `ValidationError`, `NotFoundError` or `AnalysisError` — see [Error Handling](#error-handling)). A write that cannot be targeted fails before a human is asked, rather than spending their answer on a call that was going to fail anyway. |
-
-Silence is deliberately *not* consent: a client that **cannot** be asked justifies honoring the
-explicit opt-in, but one that was asked and said nothing does not. The timeout therefore removes the
-hang without weakening the guard — the only way to write without a human remains an explicit
-operator decision. Its clock is deliberately **not** `RoselineMCP:DefaultTimeout`: that is an
-analysis budget, and a human reading a real diff may legitimately exceed it. Set the timeout to `0`
-or less to remove the bound entirely and wait indefinitely, as before this option existed.
-
-`DefaultTimeout`'s own clock starts only **after** the confirmation resolves, so the analysis budget
-measures analysis rather than analysis plus however long the human took. A confirmation that takes
-longer than `DefaultTimeout` therefore still produces the write (if accepted) or the preview (if
-declined or timed out) — never a `TimeoutError`.
-
-The last row is an operator switch, not a tool parameter — the model cannot waive the gate. It
-defaults to `true`; set it to `false` (via `appsettings.json` or
-`ROSELINE_RoselineMCP__ConfirmDestructiveWrites=false`) for unattended hosts such as CI or headless
-agents, whose client *can* elicit but has no human to answer, so the prompt would otherwise stall
-the call until the timeout above expires and then return a preview rather than the requested write.
-The server logs a warning at startup when the switch is off. Disabling it leaves
-`previewOnly: false` as the only guard before a write — see
-[SECURITY.md](../SECURITY.md).
-
-The response shape is identical whether the confirmation was accepted or skipped; only the decline
-and timeout paths add a note.
-
-A `previewOnly: true` call is unaffected throughout: it reaches no disk, so no confirmation is sent,
-no prompt is built and no target is resolved.
 
 ### AnalyzeSolution
 
@@ -529,8 +349,7 @@ parameter never writes to disk — pass `previewOnly: false` explicitly to write
 (`readOnlyHint: false`, `destructiveHint: true` as a worst-case annotation; see
 [Tool Annotations](#tool-annotations)). The project is resolved and loaded the same way as the
 code navigation/editing tools below (`IProjectLoader`): auto-discovery when `project` is omitted,
-`.sln`/`.slnx` paths accepted, exact-name project selection. A `previewOnly: false` call is also subject to
-the [Write Confirmation](#write-confirmation) gate.
+`.sln`/`.slnx` paths accepted, exact-name project selection.
 
 **A `.sln` target fixes one project, not the solution.** Unlike the navigation tools, whose search
 spans every project in the loaded solution, `ApplyFixes` acts on a single project: the anchor
@@ -540,9 +359,7 @@ so `changedFiles` being short is not evidence they were clean. The `project` fie
 names the one that was fixed, and `resolvedPath` names the target it was chosen from. Pass an
 explicit `.csproj` to fix a specific project.
 
-That scope is **enforced, and reported** — not merely announced by the confirmation prompt, which
-is only shown on a `previewOnly: false` call to an eliciting client with
-`RoselineMCP:ConfirmDestructiveWrites` left on (see [Write Confirmation](#write-confirmation)):
+That scope is **enforced, and reported**:
 
 - **Enforced.** After every fix — batch or per-occurrence — the service rebuilds its working
   solution from the *previous* one plus only the anchor project's changed (and added) documents,
@@ -559,7 +376,7 @@ is only shown on a `previewOnly: false` call to an eliciting client with
   untouched text was written back. It is now written from the anchor's copy whatever the order.
 - **Reported.** When the caller's target was a **solution** — a `.sln` path, or an auto-discovered
   one — and it holds other C# projects, `notes[]` carries a scope entry on every path out of the
-  call (preview, refused, declined, written) of the form `Fixed project 'Acme.Core' only; 2 other
+  call (preview, refused, written) of the form `Fixed project 'Acme.Core' only; 2 other
   projects in 'Acme.sln' (Acme.Api, Acme.Tests) were not analyzed or fixed. Pass a project's .csproj
   as 'project' to fix it.` Projects are counted per `.csproj`, so a multi-targeted sibling is one
   skipped project, not one per TFM. No such note when the caller *named* a project — a `.csproj`
@@ -684,7 +501,7 @@ For a diagnostic no `CodeFixProvider` can repair, returns *key examples*: sites 
 in the same syntactic and symbol shape as an occurrence, where that diagnostic does **not** fire,
 plus the rule's own title, description and help link. **Read-only** (`readOnlyHint: true`,
 `destructiveHint: false`): it proposes no edit, builds no candidate solution and sits outside the
-compile-verification and write-confirmation path. The agent writes the edit; `edit_member` /
+compile-verification path. The agent writes the edit; `edit_member` /
 `apply_fixes` still compile-verify it and `check_compilation` still answers "did that work".
 
 The analyzer is the predicate: a site satisfies the rule iff the diagnostic does not fire there. The
@@ -1176,8 +993,7 @@ with no symbol (e.g. a blank or comment line), is a `NotFoundError`.
 
 Replace, add, or delete a single type member; returns a unified diff. **Defaults to preview mode**
 (`previewOnly: true`) — no files are written unless you pass `previewOnly: false`
-(`readOnlyHint: false`, `destructiveHint: true` as a worst-case annotation), and such a call is
-subject to the [Write Confirmation](#write-confirmation) gate.
+(`readOnlyHint: false`, `destructiveHint: true` as a worst-case annotation).
 
 #### Request
 
@@ -1234,8 +1050,7 @@ its continuation lines (a multi-line parameter list) relative to its first line 
 
 Rename a symbol and update every reference across the solution using Roslyn's rename engine;
 returns a unified diff. **Defaults to preview mode** (`previewOnly: true`)
-(`readOnlyHint: false`, `destructiveHint: true` as a worst-case annotation). A `previewOnly: false`
-call is subject to the [Write Confirmation](#write-confirmation) gate.
+(`readOnlyHint: false`, `destructiveHint: true` as a worst-case annotation).
 
 #### Request
 
@@ -1902,7 +1717,7 @@ hold the *same* code, so the symbol exists in both, resolution succeeds, the edi
 response is an ordinary `ok: true` with real `changedFiles` — in the tree you did not mean. So those
 three tools, called with `previewOnly: false` and a `project` that is not a **fully-qualified path**
 — omitted, blank, `"."`, `"src/App"`, a bare project name, a relative `"App.sln"` — are **refused
-before anything is written and before anyone is asked** — the target is resolved, cheaply and without
+before anything is written** — the target is resolved, cheaply and without
 loading MSBuild, precisely so the refusal can name it — when the resolved checkout belongs to a repository with
 linked worktrees — detected from the on-disk metadata: a `.git` *file* (a linked worktree, or a
 submodule checkout) or a `.git` directory whose `worktrees/` has entries (a main checkout that has
@@ -1919,9 +1734,7 @@ them):
 }
 ```
 
-Three things this refusal deliberately does **not** do. It does not consult
-`RoselineMCP:ConfirmDestructiveWrites` — the incident it exists to prevent happened with that switch
-off, which is the supported setting for unattended hosts. It does not touch **reads**, which keep
+Two things this refusal deliberately does **not** do. It does not touch **reads**, which keep
 warning through `resolvedPath` alone: a wrong-checkout read is wrong information, not lost data, and
 refusing them would break navigating a worktree's own code. And it never refuses an **absolute**
 `project`, because that is the one spelling that actually names a checkout: a caller who passes one

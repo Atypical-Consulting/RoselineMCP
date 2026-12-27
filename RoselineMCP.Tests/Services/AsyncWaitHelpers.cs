@@ -8,13 +8,12 @@ namespace RoselineMCP.Tests.Services;
 /// under test genuinely never happens" — it is not meant to double as a correctness assertion, so
 /// callers should size <c>timeout</c> generously. Introduced for <c>GuardServiceTests</c> (#219,
 /// where a 30s ceiling doubled as a correctness gate on a background continuation's scheduling and
-/// tripped on a loaded Windows CI runner) and shared with <c>ElicitationTests</c> (#224, the same
-/// shape at a tighter 15s/20s ceiling) rather than duplicated a second time.
+/// tripped on a loaded Windows CI runner).
 /// </summary>
 internal static class AsyncWaitHelpers
 {
     /// <summary>
-    /// The message both waits below fail with: the ceiling exists purely as a hang-guard, so a trip
+    /// The message the wait below fails with: the ceiling exists purely as a hang-guard, so a trip
     /// reads as a scheduling-latency note rather than a claim that the operation is broken.
     /// </summary>
     private static string TimeoutMessage(string label, string verb, TimeSpan timeout) =>
@@ -39,21 +38,7 @@ internal static class AsyncWaitHelpers
 
         // Task.WhenAny completes on Faulted/Canceled just as readily as on success, so the check
         // above only proves the delay didn't win the race — it does not prove the signal itself
-        // succeeded. Re-awaiting it observes (and re-throws) any exception, the same way
-        // WaitForCompletion below does by awaiting `operation` after the race.
+        // succeeded. Re-awaiting it observes (and re-throws) any exception.
         await signal;
-    }
-
-    /// <summary>
-    /// Awaits <paramref name="operation"/> up to <paramref name="timeout"/>, asserts it — not the
-    /// delay — is what finished the race, and returns its result. For sites where a
-    /// <c>Task.WhenAny</c> ceiling exists as a hang-guard but the operation's result is still
-    /// needed afterward.
-    /// </summary>
-    public static async Task<T> WaitForCompletion<T>(Task<T> operation, TimeSpan timeout, string label)
-    {
-        var finished = await Task.WhenAny(operation, Task.Delay(timeout));
-        finished.ShouldBeSameAs(operation, TimeoutMessage(label, "complete", timeout));
-        return await operation;
     }
 }

@@ -309,17 +309,14 @@ public class ProjectLoader : IProjectLoader
     /// Internal (rather than private) because two callers outside <see cref="ProjectLoader"/> need
     /// the same answer this gives <see cref="LoadAsync"/>:
     /// <see cref="CachingProjectLoader"/> uses it as a cache key, keeping <c>null</c>/name/directory
-    /// aliases of one target on a single entry; and the write tools' confirmation gate
-    /// (<c>ToolExecutionHelper</c>) uses it to name — and then to write to — the concrete file a
-    /// destructive call will modify.
+    /// aliases of one target on a single entry; and the write tools' worktree guard
+    /// (<c>ToolExecutionHelper.RefuseAmbiguousWriteTarget</c>) uses it to find which checkout a
+    /// write would land in.
     /// </para>
     /// <para>
-    /// ⚠️ That second caller makes the <em>throwing</em> behavior load-bearing, not merely tidy. A
-    /// human is asked to approve a write by the path this returns, so it must never soften an
-    /// unresolvable or ambiguous reference into a best guess or a placeholder to be more convenient
-    /// for a cache: doing so would put a target in front of a human that the write does not use, or
-    /// re-introduce the blank prompt that made the confirmation unanswerable. Both exceptions are
-    /// relied upon to abort such a call <em>before</em> anyone is asked.
+    /// ⚠️ That second caller makes the <em>throwing</em> behavior load-bearing: it must never soften
+    /// an unresolvable or ambiguous reference into a best guess, or the guard would judge a checkout
+    /// the write does not use.
     /// </para>
     /// </summary>
     internal static string ResolveTargetPath(string? project, string baseDirectory)
@@ -669,8 +666,8 @@ public class ProjectLoader : IProjectLoader
         // spell a shadow's stem can never resolve to the shadow.
         //
         // IncidentalFiles streams (EnumerateFiles, not GetFiles) and stops at the first name match
-        // instead of materializing every .csproj in the tree first. The scan runs on the
-        // write-confirmation path before a human is prompted, so the early exit is worth keeping.
+        // instead of materializing every .csproj in the tree first. The write
+        // tools' worktree guard runs this scan on top of the load, so the early exit is worth keeping.
         var match = IncidentalFiles(baseDirectory, "*.csproj", IncidentalRecursiveScan)
             .FirstOrDefault(f => Path.GetFileNameWithoutExtension(f).Equals(project, StringComparison.OrdinalIgnoreCase));
         if (match != null)

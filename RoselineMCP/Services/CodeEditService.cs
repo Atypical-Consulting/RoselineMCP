@@ -158,7 +158,7 @@ public class CodeEditService : ICodeEditService
             response.ChangedFiles.Add(relativePath);
 
             // The candidate solution: the edit applied in memory, nothing on disk. This is what the
-            // compiler is asked about, before the write and before any human is asked to approve one.
+            // compiler is asked about, before the write.
             var candidate = loaded.Solution.WithDocumentText(document.Id, newSourceText);
             var (verdict, refused) = await VerifyAsync(
                 loaded.Solution, candidate, loaded.BaseDirectory, allowIntroducedErrors, max, cancellationToken);

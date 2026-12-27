@@ -61,28 +61,14 @@ public static class ApplyFixesTool
                 "Call ListDiagnostics first to discover fixable diagnostic IDs for this project, then pass one or more of them, e.g. ids: [\"RCS1213\"].");
         }
 
-        // Verify, then ask, then write — the shared flow, so the three write tools cannot drift.
-        using var budget = new AnalysisBudget(cancellationToken, options);
+        using var timeoutSource = ToolExecutionHelper.CreateLinkedTimeoutSource(cancellationToken, options);
 
         try
         {
-            // Gate policy AND wording both live in the helper now: this tool names its scope and
-            // hands over the values, and WritePrompt.Render composes the sentence (#161). The
-            // reasoning for the PrimaryProjectOf clause — why a .sln target needs the qualifier and
-            // why the anchor project is deliberately not resolved to be named — moved there with it.
-            var result = await ToolExecutionHelper.RunVerifiedWriteAsync(
-                server,
-                options,
-                previewOnly,
-                allowIntroducedErrors,
-                project,
-                WritePrompt.ForPrimaryProjectOf(ids.Length),
-                (target, phasePreviewOnly, reportProgress, token) => codeFixService.ApplyFixesAsync(
-                    target, ids.ToList(), phasePreviewOnly, allowIntroducedErrors, max,
-                    reportProgress ? progress : null, token),
-                budget,
-                invocation.Logger,
-                cancellationToken);
+            ToolExecutionHelper.RefuseAmbiguousWriteTarget(previewOnly, project);
+
+            var result = await codeFixService.ApplyFixesAsync(
+                project, ids.ToList(), previewOnly, allowIntroducedErrors, max, progress, timeoutSource.Token);
 
             invocation.MarkSuccess();
             return ToolResult<ApplyFixesResponse>.Success(result);
@@ -90,7 +76,7 @@ public static class ApplyFixesTool
         catch (OperationCanceledException cancellation)
         {
             invocation.MarkFailure("cancelled");
-            return ToolExecutionHelper.Cancellation<ApplyFixesResponse>(cancellationToken, budget.Current, options, invocation.CorrelationId, cancellation);
+            return ToolExecutionHelper.Cancellation<ApplyFixesResponse>(cancellationToken, timeoutSource, options, invocation.CorrelationId, cancellation);
         }
         catch (Exception ex)
         {

@@ -93,9 +93,7 @@ public class CodeFixService : ICodeFixService
                 response.ResolvedPath = loaded.ResolvedPath;
 
                 // Say which project this call fixes and which it leaves alone, on every path out of
-                // here. The confirmation prompt names the scope too, but previewOnly (the default), a
-                // client without elicitation, and ConfirmDestructiveWrites = false all skip the prompt —
-                // and a short changedFiles is not evidence that the other projects were clean (#156).
+                // here. A short changedFiles is not evidence that the other projects were clean (#156).
                 var skippedNote = DescribeSkippedProjects(loaded, msProject);
                 if (skippedNote is not null)
                 {
@@ -274,8 +272,7 @@ public class CodeFixService : ICodeFixService
 
                 // The compiler's verdict on the fixed solution, before anything reaches disk. A code fix
                 // is generated code the caller never wrote, so this is the one assurance worth checking
-                // rather than trusting — and it runs ahead of the tool's write confirmation, so a human
-                // is never asked to approve a fix that is about to be refused.
+                // rather than trusting.
                 if (changedDocuments.Any())
                 {
                     var verdict = await _verificationService.VerifyAsync(

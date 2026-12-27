@@ -1,5 +1,4 @@
 using System.Text.Json.Serialization;
-using RoselineMCP.Interfaces;
 
 namespace RoselineMCP.Models;
 
@@ -9,7 +8,7 @@ namespace RoselineMCP.Models;
 /// to the change rather than to the files touched. Defaults to preview mode; nothing is written to
 /// disk unless the caller explicitly opts in.
 /// </summary>
-public class RenameSymbolResponse : IWriteToolResponse
+public class RenameSymbolResponse
 {
     /// <summary>Name of the project the rename was anchored in.</summary>
     [JsonPropertyName("project")]
@@ -63,8 +62,4 @@ public class RenameSymbolResponse : IWriteToolResponse
     /// <summary>Additional notes or warnings about the rename.</summary>
     [JsonPropertyName("notes")]
     public List<string> Notes { get; set; } = new();
-
-    /// <inheritdoc />
-    [JsonIgnore]
-    public bool HasChanges => ChangedFiles.Count > 0;
 }

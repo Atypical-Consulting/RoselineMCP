@@ -62,8 +62,8 @@ internal sealed class ScopedEnvironmentVariable : IDisposable
 /// <see cref="ScopedEnvironmentVariable"/> guards one key, matched by the OS. That is a granularity
 /// mismatch with what a provider-reading test actually depends on, and on a case-sensitive
 /// environment block it is a hole rather than a guard: POSIX backs the process environment with an
-/// ordinal dictionary, so <c>ROSELINE_ROSELINEMCP__CONFIRMDESTRUCTIVEWRITES</c> and
-/// <c>ROSELINE_RoselineMCP__ConfirmDestructiveWrites</c> are two different variables and clearing one
+/// ordinal dictionary, so <c>ROSELINE_ROSELINEMCP__RUNANALYZERS</c> and
+/// <c>ROSELINE_RoselineMCP__RunAnalyzers</c> are two different variables and clearing one
 /// leaves the other standing. The configuration stack, meanwhile, is case-<i>in</i>sensitive the whole
 /// way down — the environment provider matches its prefix <c>OrdinalIgnoreCase</c>,
 /// <c>GetSection</c> compares with <c>ConfigurationPath.KeyComparer</c>, and the options binder

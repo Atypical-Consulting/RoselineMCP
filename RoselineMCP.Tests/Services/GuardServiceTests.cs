@@ -55,9 +55,7 @@ public class GuardServiceTests : IDisposable
     /// <see cref="EnteredWaitTimeout"/>, and asserts it did. Shared by both tests that hold a call
     /// open and need a second one to race it — the wait and its diagnostic message are identical at
     /// both sites; only what to call the waited-for call in the failure message differs. Delegates
-    /// to <see cref="AsyncWaitHelpers.WaitForSignal"/>, the mechanism extracted for reuse by
-    /// <c>ElicitationTests</c>' own ceiling-vs-completion race (#224) rather than duplicated a
-    /// second time.
+    /// to <see cref="AsyncWaitHelpers.WaitForSignal"/>.
     /// </summary>
     private static Task WaitForEntered(CountingVerificationService counting, string label) =>
         AsyncWaitHelpers.WaitForSignal(counting.Entered, EnteredWaitTimeout, label, "enter VerifyAsync");
