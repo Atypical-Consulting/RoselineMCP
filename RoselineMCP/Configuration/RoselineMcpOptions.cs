@@ -7,24 +7,9 @@ namespace RoselineMCP.Configuration;
 public class RoselineMcpOptions
 {
     /// <summary>
-    /// The shipped default for <see cref="ConfirmDestructiveWritesTimeout"/>, in milliseconds.
-    /// Exposed so callers that have no <see cref="Microsoft.Extensions.Options.IOptions{TOptions}"/>
-    /// at all (outside DI, as in unit tests) can fall back to the documented default rather than
-    /// duplicating the constant and letting the two drift.
-    /// </summary>
-    public const int DefaultConfirmDestructiveWritesTimeoutMs = 300_000;
-
-    /// <summary>
-    /// Wall-clock <em>analysis</em> budget, in milliseconds, applied to each MCP tool invocation in
+    /// Wall-clock budget, in milliseconds, applied to each MCP tool invocation in
     /// addition to the caller's own request cancellation token. A value of zero or less disables
     /// the wall-clock timeout (only the caller's cancellation still applies).
-    /// <para>
-    /// It does not cover the whole invocation on the three write tools. When a write confirmation
-    /// is elicited, this clock is armed only <em>after</em> the human round-trip resolves, so
-    /// think-time is not charged against an analysis budget it may legitimately exceed. That wait
-    /// is bounded separately by <see cref="ConfirmDestructiveWritesTimeout"/>. Size this value for
-    /// the analysis, not for the wall-clock span a caller observes.
-    /// </para>
     /// </summary>
     public int DefaultTimeout { get; set; } = 120_000;
 
@@ -63,30 +48,8 @@ public class RoselineMcpOptions
     public bool RunAnalyzers { get; set; } = true;
 
     /// <summary>
-    /// Whether the write tools (<c>ApplyFixes</c>, <c>EditMember</c>, <c>RenameSymbol</c>) ask the
-    /// connected client to confirm — via MCP elicitation — before writing when the caller passed
-    /// <c>previewOnly: false</c>. Enabled by default. Set to <see langword="false"/> for unattended
-    /// hosts (CI, headless agents) whose client cannot answer an elicitation: the explicit
-    /// <c>previewOnly: false</c> opt-in then stands as the only guard before a write. See SECURITY.md.
-    /// </summary>
-    public bool ConfirmDestructiveWrites { get; set; } = true;
-
-    /// <summary>
-    /// How long, in milliseconds, to wait for the client's answer to the write-confirmation
-    /// elicitation before treating the silence as "no". Defaults to 5 minutes. A value of zero or
-    /// less removes the bound (wait indefinitely, as before this option existed). This is
-    /// deliberately NOT
-    /// <see cref="DefaultTimeout"/> — that is an analysis budget, and human think-time must not be
-    /// charged against it. On expiry the write is downgraded to a preview rather than proceeding:
-    /// "I asked and you said nothing" is not consent. Unattended hosts that want writes without a
-    /// human should set <see cref="ConfirmDestructiveWrites"/> to <see langword="false"/> instead.
-    /// </summary>
-    public int ConfirmDestructiveWritesTimeout { get; set; } = DefaultConfirmDestructiveWritesTimeoutMs;
-
-    /// <summary>
-    /// The shipped default for <see cref="GuardTimeout"/>, in milliseconds. Exposed for the same
-    /// reason as <see cref="DefaultConfirmDestructiveWritesTimeoutMs"/>: callers outside DI should
-    /// fall back to the documented default rather than duplicating the constant.
+    /// The shipped default for <see cref="GuardTimeout"/>, in milliseconds. Exposed so
+    /// callers outside DI fall back to the documented default rather than duplicating the constant.
     /// </summary>
     public const int DefaultGuardTimeoutMs = 10_000;
 
@@ -117,8 +80,7 @@ public class RoselineMcpOptions
     /// up <b>silently</b>. Defaults to 10 seconds.
     /// <para>
     /// Deliberately NOT <see cref="DefaultTimeout"/>: that is an analysis budget sized for a tool
-    /// call a caller is waiting on, while this bounds a hook the agent harness will itself kill —
-    /// the same separation-of-clocks argument as <see cref="ConfirmDestructiveWritesTimeout"/>.
+    /// call a caller is waiting on, while this bounds a hook the agent harness will itself kill.
     /// Expiry is never an error: a guard that cannot inform must not be able to interrupt.
     /// </para>
     /// </summary>

@@ -60,26 +60,6 @@ try
         logger.LogInformation("Diagnostic tracing enabled (RoselineMCP:EnableDiagnosticLogging=true): per-tool invocation spans will be logged to stderr.");
     }
 
-    if (diagnosticsOptions.ConfirmDestructiveWrites
-        && diagnosticsOptions.ConfirmDestructiveWritesTimeout <= 0)
-    {
-        // The documented escape hatch back to an indefinite wait. Worth one line of stderr:
-        // its failure mode is a write tool that never returns, which leaves no error and no
-        // log of its own to diagnose it by — this is the only breadcrumb.
-        logger.LogWarning(
-            "Write confirmation is unbounded (RoselineMCP:ConfirmDestructiveWritesTimeout={Timeout}): a client that never answers the confirmation will block the write tool indefinitely.",
-            diagnosticsOptions.ConfirmDestructiveWritesTimeout);
-    }
-
-    if (!diagnosticsOptions.ConfirmDestructiveWrites)
-    {
-        // Say so once, loudly: from here on, a previewOnly:false call writes with no human in the
-        // loop, and the response is indistinguishable from one a human approved. An operator
-        // reading stderr should be able to tell which deployment they are looking at.
-        logger.LogWarning(
-            "Write confirmation disabled (RoselineMCP:ConfirmDestructiveWrites=false): the write tools will NOT ask the client to confirm before writing; an explicit previewOnly:false is the only remaining guard.");
-    }
-
     // Run the application
     await host.RunAsync();
 
@@ -165,8 +145,6 @@ static IHostBuilder CreateHostBuilder(string[] args) =>
             services.Configure<RoselineMcpOptions>(context.Configuration.GetSection("RoselineMCP"));
 
             // Configure MCP Server
-            var clientDisconnect = new ClientDisconnect();
-            services.AddSingleton(clientDisconnect);
             services
                 .AddMcpServer(options =>
                 {
@@ -177,12 +155,7 @@ static IHostBuilder CreateHostBuilder(string[] args) =>
                     // real package semver (InformationalVersion minus +buildmetadata) instead.
                     options.ServerInfo = RoselineMCP.RoselineServerInfo.Create();
                 })
-                // Not WithStdioServerTransport(): that is these same two standard streams, but the
-                // wrapper lets the write-confirmation gate see stdin EOF (#261), which the SDK
-                // does not expose to an in-flight handler.
-                .WithStreamServerTransport(
-                    clientDisconnect.Wrap(Console.OpenStandardInput()),
-                    Console.OpenStandardOutput())
+                .WithStdioServerTransport()
                 .WithToolsFromAssembly();
 
             // Add Core Services

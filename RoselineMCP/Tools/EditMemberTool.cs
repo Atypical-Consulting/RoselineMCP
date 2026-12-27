@@ -64,28 +64,14 @@ public static class EditMemberTool
                 "Valid operations are: replace, add, delete.");
         }
 
-        // Verify, then ask, then write — the shared flow, so the three write tools cannot drift.
-        using var budget = new AnalysisBudget(cancellationToken, options);
+        using var timeoutSource = ToolExecutionHelper.CreateLinkedTimeoutSource(cancellationToken, options);
 
         try
         {
-            // Gate policy AND wording both live in the helper now: this tool names its scope and
-            // hands over the values, and WritePrompt.Render composes the sentence (#161). The
-            // reasoning for the SingleFile clause — why it says "exactly one file is rewritten",
-            // why it says "loaded from" rather than "in", and why 'add' names the container type
-            // instead of a member — moved there with it, along with the sanitising of `symbol`.
-            var result = await ToolExecutionHelper.RunVerifiedWriteAsync(
-                server,
-                options,
-                previewOnly,
-                allowIntroducedErrors,
-                project,
-                WritePrompt.ForSingleFile(operation, symbol),
-                (target, phasePreviewOnly, _, token) => editService.EditMemberAsync(
-                    target, symbol, operation, newSource, phasePreviewOnly, allowIntroducedErrors, max, token),
-                budget,
-                invocation.Logger,
-                cancellationToken);
+            ToolExecutionHelper.RefuseAmbiguousWriteTarget(previewOnly, project);
+
+            var result = await editService.EditMemberAsync(
+                project, symbol, operation, newSource, previewOnly, allowIntroducedErrors, max, timeoutSource.Token);
 
             invocation.MarkSuccess();
             return ToolResult<EditMemberResponse>.Success(result);
@@ -93,7 +79,7 @@ public static class EditMemberTool
         catch (OperationCanceledException cancellation)
         {
             invocation.MarkFailure("cancelled");
-            return ToolExecutionHelper.Cancellation<EditMemberResponse>(cancellationToken, budget.Current, options, invocation.CorrelationId, cancellation);
+            return ToolExecutionHelper.Cancellation<EditMemberResponse>(cancellationToken, timeoutSource, options, invocation.CorrelationId, cancellation);
         }
         catch (Exception ex)
         {

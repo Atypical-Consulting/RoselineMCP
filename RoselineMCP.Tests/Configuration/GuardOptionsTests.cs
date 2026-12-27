@@ -54,7 +54,7 @@ public class GuardOptionsTests
     public void GuardTimeout_Defaults_To_Ten_Seconds()
     {
         // Deliberately NOT DefaultTimeout: that is an analysis budget, this bounds a hook the
-        // harness will itself kill. Same separation-of-clocks argument as ConfirmDestructiveWritesTimeout.
+        // harness will itself kill.
         Bind(_ => { }).GuardTimeout.ShouldBe(10_000);
         Bind(_ => { }).DefaultTimeout.ShouldBe(120_000);
     }
@@ -74,7 +74,6 @@ public class GuardOptionsTests
         options.GuardTimeout.ShouldBe(2500);
 
         // The neighbouring switches keep their defaults — the section is not clobbered.
-        options.ConfirmDestructiveWrites.ShouldBeTrue();
         options.WorkspaceCache.ShouldBeTrue();
         options.RunAnalyzers.ShouldBeTrue();
     }

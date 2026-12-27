@@ -84,10 +84,10 @@ which returns normally so the "stopped gracefully" path runs. Reading `UseConsol
 whole lifetime story is the natural misreading, and it leads to the wrong conclusion that a client
 which merely closes the pipe would strand a server.
 
-Verified empirically by driving the release binary over real pipes. The four original paths were
+Verified empirically by driving the release binary over real pipes. The four paths were
 first measured on 2026-07-25 against `ModelContextProtocol` 1.4.1 and **re-measured on 2026-10-09
-against 2.2.0** (the fifth path was first measured then). All five exit with code 0 where they
-exit at all:
+against 2.2.0**. All exit with code 0 where they exit
+at all:
 
 | Path | Behaviour (2.2.0, 2026-10-09) |
 |---|---|
@@ -95,26 +95,10 @@ exit at all:
 | EOF before any handshake (client dies on spawn) | exits in well under a second (~0.04 s; was ~0.2 s) |
 | EOF while an ordinary tool call is in flight | drains the in-flight call, then exits (~1.1 s; was ~2.3 s) — it does **not** linger to `DefaultTimeout` |
 | stdin held open | stays alive (checked for 15 s), as it must — a live client holding stdin is not a leak |
-| **EOF while a write tool awaits an unanswered confirmation** | exits in well under a second (~0.02 s), code 0, nothing written — with the default timeout and with `ConfirmDestructiveWritesTimeout=0` alike (#261). *Before #261* it did not exit on EOF at all: it lingered until `ConfirmDestructiveWritesTimeout` expired (45.06 s at 45 s, 200.05 s at 200 s, still alive at 400 s with 600 s) |
 
 The in-flight timings are indicative, not thresholds: the figures depend on the machine and on
 warm caches, and no CI gate asserts them. The in-flight row used `list_diagnostics` on a one-file
-project; the confirmation row used `edit_member` with `previewOnly: false` against a client that
-advertised the `elicitation` capability, received the elicitation request, never answered, and then
-closed stdin.
-
-The last row used to be an exception to the "exits when the client disconnects" promise, and #261
-closed it. A write tool parked in `ConfirmDestructiveWriteAsync` waits on a second clock
-(`ConfirmDestructiveWritesTimeout`), and the SDK gives a handler no signal on EOF: **measured**
-against 2.2.0, neither the tool call's `CancellationToken` nor
-`IHostApplicationLifetime.ApplicationStopping` moves while the handler is in flight, because the
-SDK drains in-flight handlers before it shuts down (the same drain the "ordinary tool call" row
-shows). So the server owns the signal: `Program.cs` hands the transport a stdin wrapped by
-`ClientDisconnect` (`WithStreamServerTransport`, the same two standard streams
-`WithStdioServerTransport` uses), which is cancelled the moment a read returns 0 bytes. The gate
-links it into its wait and turns it into a cancellation — never `Proceed`, never the "timed out"
-preview — so nothing is written. Verified over real pipes with the default timeout and with `0`:
-exit in ~0.02 s, code 0.
+project.
 
 This is what the README means by "exits when the client disconnects"; the claim is measured, not assumed. A server still resident while its client holds stdin open is behaving correctly, so look
 for the client that never exited rather than for a defect here.
@@ -380,9 +364,6 @@ For safety, operations use temporary workspaces:
    `InvalidOperationException`, `TimeoutException`, ...) rather than a custom exception hierarchy
 3. `ToolExecutionHelper` also owns cancellation/timeout composition: it links the caller's
    `CancellationToken` with the configurable `RoselineMCP:DefaultTimeout` (120,000 ms by default).
-   On the three write tools that clock is armed only **after** any write-confirmation elicitation
-   resolves, so `DefaultTimeout` is an analysis budget rather than a bound on the whole invocation;
-   the human round-trip is bounded separately by `RoselineMCP:ConfirmDestructiveWritesTimeout`
 
 ### Error Response Format
 

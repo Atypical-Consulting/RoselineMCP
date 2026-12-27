@@ -160,10 +160,8 @@ The application uses a dependency injection-based service architecture with clea
 - **Compile-verified writes**: the three write tools compile the candidate change in memory and
   **refuse** it when it introduces compiler errors (`applied: false`, nothing written, diff and
   errors returned). The gate is `introduced`, never `compiles` — an already-broken repository stays
-  editable. Escape hatch: `allowIntroducedErrors: true`. Verification runs **before** the
-  write-confirmation elicitation, so a human is never asked to approve a write that is about to be
-  refused **or that carries no changes at all** — both checks live once in
-  `ToolExecutionHelper.RunVerifiedWriteAsync`, which all three tools call. An **unrestored**
+  editable. Escape hatch: `allowIntroducedErrors: true`. The gate lives in the services, not in
+  the tool layer. An **unrestored**
   project is left out of the verdict and named in a note (#294). Unrestored means there is no
   `project.assets.json` one or two levels above `CompilationOutputInfo.AssemblyPath`, *and* the
   before-state already has missing-type or missing-name errors (`CS0246`/`CS0234`/`CS0012`/`CS0103`).
@@ -177,11 +175,6 @@ The application uses a dependency injection-based service architecture with clea
   no reference assemblies) gets its own `Base class library not resolved:` note instead, naming the
   SDK-style + `Microsoft.NETFramework.ReferenceAssemblies` remedy; it stays in the verdict, and the
   navigation tools check it only on compilations the call already built (#325)
-- **Client disconnect frees the confirmation wait** (#261): the SDK cancels nothing in flight on
-  stdin EOF, so `Program.cs` uses `WithStreamServerTransport` over a stdin wrapped by
-  `ClientDisconnect`, whose token `ConfirmDestructiveWriteAsync` links into its wait. It surfaces as
-  `OperationCanceledException` — never `Proceed`, never `TimedOut` — and is independent of
-  `ConfirmDestructiveWritesTimeout` (including `0`). Absent outside the real host (unit tests)
 - **Steering hook (opt-in, `roseline-mcp steer`)**: a `PreToolUse` hook client (`Guard/SteerClient.cs`) that never
   talks to the server. It denies a raw-text dig into C# — `Read`/`Grep` of `.cs`, `grep`/`sed`/`cat`… in Bash —
   every time (escape hatch: `ROSELINE_RAW=1` in the Bash command) and an `Edit` of a `.cs` file once per
@@ -543,24 +536,16 @@ The application supports environment-specific configuration through:
 
 Configuration is read once at startup; no reload-on-change file watchers are registered.
 
-The `RoselineMCP` section carries nine operator switches — `DefaultTimeout`,
-`EnableDiagnosticLogging`, `WorkspaceCache`, `RunAnalyzers`, `ConfirmDestructiveWrites`,
-`ConfirmDestructiveWritesTimeout`, `Guard`, `GuardEndpoint` and `GuardTimeout`. The
-`ConfirmDestructiveWrites*` pair governs the write-confirmation elicitation. Leave
-`ConfirmDestructiveWrites` `true` (the default) for interactive installs; set
-`ROSELINE_RoselineMCP__ConfirmDestructiveWrites=false` on unattended hosts (CI, headless agents)
-whose client can elicit but has no human to answer. `ConfirmDestructiveWritesTimeout` (default
-`300000`, 5 minutes) bounds how long that prompt is waited on: on expiry the call returns a preview
-with a note instead of writing, so an unanswered confirmation can no longer block a tool call
-forever. It is deliberately a separate clock from `DefaultTimeout` — that is an analysis budget,
-and human think-time must not be charged against it. `0` or less restores the unbounded wait.
+The `RoselineMCP` section carries seven operator switches — `DefaultTimeout`,
+`EnableDiagnosticLogging`, `WorkspaceCache`, `RunAnalyzers`, `Guard`,
+`GuardEndpoint` and `GuardTimeout`.
 
 The `Guard*` trio governs the **compile guard** (see Architecture). `Guard` is `false` by default;
 setting it `true` makes the server open a local, per-user endpoint (`0600`) that the
 `roseline-mcp guard` hook client queries. `GuardEndpoint` overrides the derived socket path.
 `GuardTimeout` (default `10000`) bounds how long the *client* waits before giving up **silently** —
-a third distinct clock, for the same reason as the one above: it bounds a hook the agent harness
-will itself kill, not an analysis.
+deliberately not `DefaultTimeout`: it bounds a hook the agent harness will itself kill, not an
+analysis.
 
 Logging levels adjust automatically:
 - **Development**: Debug level for RoselineMCP namespace
@@ -570,26 +555,20 @@ Logging levels adjust automatically:
 
 - **Read-only by default**: `ApplyFixes`' `previewOnly` parameter defaults to `true` at the MCP
   tool boundary — no file is written to disk unless the caller explicitly passes
-  `previewOnly: false`. Behind that opt-in sits a *second*, best-effort guard: the write tools
-  elicit a human confirmation before writing. It is best-effort by design (a client that cannot
-  elicit still writes), but silence is not consent — an elicitation the client accepts and never
-  answers expires after `RoselineMCP:ConfirmDestructiveWritesTimeout` (default 5 minutes) and
-  downgrades the call to a preview rather than writing or hanging. An operator can disable the
-  gate outright with `RoselineMCP:ConfirmDestructiveWrites = false` — after which the explicit
-  `previewOnly: false`, plus the write-target ambiguity refusal below (which that switch does not
-  reach), is what stands between a tool call and a disk write. See `SECURITY.md`.
+  `previewOnly: false`. That flag is the caller's whole consent: the server never elicits a
+  confirmation (removed deliberately — do not reintroduce one; human approval belongs to the MCP
+  client's own tool permissions). See `SECURITY.md`.
 - **Write-target ambiguity is refused, unconditionally** (#240, #245): a write tool called with
   `previewOnly: false` and a `project` that is not an absolute path — omitted, blank, `"."`, a bare
   project name, a relative `.sln` — fails with `ValidationError` — nothing
-  resolved for real, nothing elicited, nothing written — when the resolved checkout carries
+  loaded, nothing written — when the resolved checkout carries
   linked-worktree metadata (`ProjectLoader.HasLinkedWorktreeAmbiguity`: a `.git` *file*, i.e. a
   linked worktree or a submodule; or a `.git` directory whose `worktrees/` has entries, i.e. a main
   checkout that has them). Sibling checkouts of one repo hold the same projects at the same relative
   paths, so an omitted `project` resolves a *plausible* target in the wrong tree and the write
   succeeds there — `resolvedPath` discloses it only in the response to the call that already changed
-  the file. The check lives in `ToolExecutionHelper.RunVerifiedWriteAsync` **above** the
-  `previewOnly || !CanAskHuman(...)` short-circuit, which is the whole point: below that line is
-  exactly what `ConfirmDestructiveWrites = false` turns off. Reads are untouched (warn-only via
+  the file. The check is `ToolExecutionHelper.RefuseAmbiguousWriteTarget`, which each write tool
+  calls first; no switch turns it off. Reads are untouched (warn-only via
   `resolvedPath`), previews are untouched, and an **absolute** `project` is never refused — the one
   spelling that names a checkout. The predicate is `Path.IsPathFullyQualified`, not
   `Path.IsPathRooted`: Windows' `\src\App.csproj` and `C:App.csproj` are rooted yet still resolve

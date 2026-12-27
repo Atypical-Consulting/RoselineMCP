@@ -229,9 +229,8 @@ public class CodeFixServiceMultiActionAndSkipTests : IDisposable
         {
             // Regression for #162: response.ChangedFiles used to be populated from Roslyn's
             // changed-document set BEFORE the diff was computed, so a fixer that touches a document
-            // without changing its text still made HasChanges (ChangedFiles.Count > 0) true — and
-            // the write-confirmation gate would ask a human to approve a write that produces
-            // nothing. ChangedFiles must only ever reflect a real, non-blank diff.
+            // without changing its text still made HasChanges (ChangedFiles.Count > 0) true.
+            // ChangedFiles must only ever reflect a real, non-blank diff.
             const string source = """
                 class Program
                 {

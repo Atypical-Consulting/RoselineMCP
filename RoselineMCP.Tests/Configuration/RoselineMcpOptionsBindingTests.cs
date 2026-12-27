@@ -41,7 +41,7 @@ public class RoselineMcpOptionsBindingTests
     /// <remarks>
     /// Do not narrow this back to a single key. These tests read the real provider, whose prefix and
     /// section matching are case-<b>in</b>sensitive, while a POSIX environment block is
-    /// case-<b>sensitive</b> — so an ambient <c>ROSELINE_ROSELINEMCP__CONFIRMDESTRUCTIVEWRITES</c> is
+    /// case-<b>sensitive</b> — so an ambient <c>ROSELINE_ROSELINEMCP__RUNANALYZERS</c> is
     /// a different variable that a per-key clear leaves standing and the binder still reads, which
     /// is exactly the red bar issue #141 reports.
     /// <see cref="An_Ambient_All_Caps_Export_Cannot_Change_What_These_Tests_See"/> is the test that
@@ -51,48 +51,48 @@ public class RoselineMcpOptionsBindingTests
         ScopedEnvironmentNamespace.Clear("ROSELINE_", "RoselineMCP");
 
     [Fact]
-    public void ConfirmDestructiveWrites_Defaults_To_True_When_Nothing_Is_Configured()
+    public void RunAnalyzers_Defaults_To_True_When_Nothing_Is_Configured()
     {
-        Bind(_ => { }).ConfirmDestructiveWrites.ShouldBeTrue();
+        Bind(_ => { }).RunAnalyzers.ShouldBeTrue();
     }
 
     [Fact]
-    public void ConfirmDestructiveWrites_Binds_From_The_RoselineMCP_Json_Section()
+    public void RunAnalyzers_Binds_From_The_RoselineMCP_Json_Section()
     {
         var options = Bind(b => b.AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["RoselineMCP:ConfirmDestructiveWrites"] = "false",
+            ["RoselineMCP:RunAnalyzers"] = "false",
         }));
 
-        options.ConfirmDestructiveWrites.ShouldBeFalse();
+        options.RunAnalyzers.ShouldBeFalse();
         // The neighbouring switches keep their defaults — the section is not clobbered.
-        options.RunAnalyzers.ShouldBeTrue();
+        options.DefaultTimeout.ShouldBe(120_000);
         options.WorkspaceCache.ShouldBeTrue();
     }
 
     [Fact]
-    public void ConfirmDestructiveWrites_Binds_From_The_Documented_Environment_Variable()
+    public void RunAnalyzers_Binds_From_The_Documented_Environment_Variable()
     {
         // The exact spelling README.md/CLAUDE.md tell operators to set, including the double
         // prefix: ROSELINE_ (provider prefix, stripped) + RoselineMCP__ (the section).
-        const string key = "ROSELINE_RoselineMCP__ConfirmDestructiveWrites";
+        const string key = "ROSELINE_RoselineMCP__RunAnalyzers";
 
         using var _ = ClearAmbientRoselineSection();
 
         var options = Bind(b => b.AddEnvironmentVariables(prefix: "ROSELINE_"));
 
         // With the variable unset the default stands, so the assertion below is meaningful.
-        options.ConfirmDestructiveWrites.ShouldBeTrue();
+        options.RunAnalyzers.ShouldBeTrue();
 
         using (ScopedEnvironmentVariable.Set(key, "false"))
         {
             Bind(b => b.AddEnvironmentVariables(prefix: "ROSELINE_"))
-                .ConfirmDestructiveWrites.ShouldBeFalse();
+                .RunAnalyzers.ShouldBeFalse();
         }
     }
 
     [Fact]
-    public void The_Shipped_Appsettings_Lists_ConfirmDestructiveWrites()
+    public void The_Shipped_Appsettings_Lists_RunAnalyzers()
     {
         // RoselineMCP/appsettings.json is copied next to the binary, so it sits beside the test
         // assembly too. It is the file an operator edits for a `dotnet tool` install, and it is
@@ -100,52 +100,50 @@ public class RoselineMcpOptionsBindingTests
         var appsettings = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
         File.Exists(appsettings).ShouldBeTrue($"expected the shipped appsettings.json at {appsettings}");
 
-        Bind(b => b.AddJsonFile(appsettings)).ConfirmDestructiveWrites.ShouldBeTrue();
-        File.ReadAllText(appsettings).ShouldContain("ConfirmDestructiveWrites");
+        Bind(b => b.AddJsonFile(appsettings)).RunAnalyzers.ShouldBeTrue();
+        File.ReadAllText(appsettings).ShouldContain("RunAnalyzers");
     }
 
     [Fact]
-    public void ConfirmDestructiveWritesTimeout_Defaults_To_Five_Minutes_When_Nothing_Is_Configured()
+    public void DefaultTimeout_Defaults_To_Two_Minutes_When_Nothing_Is_Configured()
     {
-        // The default is a behavior change in its own right: before it, an accepted-but-unanswered
-        // confirmation blocked the tool call forever. Pin it so the bound cannot be lost silently.
-        Bind(_ => { }).ConfirmDestructiveWritesTimeout.ShouldBe(300_000);
+        Bind(_ => { }).DefaultTimeout.ShouldBe(120_000);
     }
 
     [Fact]
-    public void ConfirmDestructiveWritesTimeout_Binds_From_The_RoselineMCP_Json_Section()
+    public void DefaultTimeout_Binds_From_The_RoselineMCP_Json_Section()
     {
         var options = Bind(b => b.AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["RoselineMCP:ConfirmDestructiveWritesTimeout"] = "1500",
+            ["RoselineMCP:DefaultTimeout"] = "1500",
         }));
 
-        options.ConfirmDestructiveWritesTimeout.ShouldBe(1500);
+        options.DefaultTimeout.ShouldBe(1500);
         // The neighbouring switches keep their defaults — the section is not clobbered.
-        options.ConfirmDestructiveWrites.ShouldBeTrue();
-        options.DefaultTimeout.ShouldBe(120_000);
+        options.RunAnalyzers.ShouldBeTrue();
+        options.WorkspaceCache.ShouldBeTrue();
     }
 
     [Fact]
-    public void ConfirmDestructiveWritesTimeout_Binds_From_The_Documented_Environment_Variable()
+    public void DefaultTimeout_Binds_From_The_Documented_Environment_Variable()
     {
         // The exact spelling README.md/CLAUDE.md tell operators to set, including the double
         // prefix: ROSELINE_ (provider prefix, stripped) + RoselineMCP__ (the section).
-        const string key = "ROSELINE_RoselineMCP__ConfirmDestructiveWritesTimeout";
+        const string key = "ROSELINE_RoselineMCP__DefaultTimeout";
 
         using var _ = ClearAmbientRoselineSection();
 
         var options = Bind(b => b.AddEnvironmentVariables(prefix: "ROSELINE_"));
 
         // With the variable unset the default stands, so the assertion below is meaningful.
-        options.ConfirmDestructiveWritesTimeout.ShouldBe(300_000);
+        options.DefaultTimeout.ShouldBe(120_000);
 
         using (ScopedEnvironmentVariable.Set(key, "0"))
         {
-            // Zero is the documented escape hatch back to an unbounded wait, so it must survive
-            // the round-trip as zero rather than being treated as "unset".
+            // Zero is the documented way to disable the wall-clock timeout, so it must survive the
+            // round-trip as zero rather than being treated as "unset".
             Bind(b => b.AddEnvironmentVariables(prefix: "ROSELINE_"))
-                .ConfirmDestructiveWritesTimeout.ShouldBe(0);
+                .DefaultTimeout.ShouldBe(0);
         }
     }
 
@@ -164,9 +162,9 @@ public class RoselineMcpOptionsBindingTests
         // clear misses them. On Windows they are the same variable, so this test is a tautology
         // there; that is the platform being structurally immune, not the test being weak.
         using var ambientWrites = ScopedEnvironmentVariable.Set(
-            "ROSELINE_ROSELINEMCP__CONFIRMDESTRUCTIVEWRITES", "false");
+            "ROSELINE_ROSELINEMCP__RUNANALYZERS", "false");
         using var ambientTimeout = ScopedEnvironmentVariable.Set(
-            "ROSELINE_ROSELINEMCP__CONFIRMDESTRUCTIVEWRITESTIMEOUT", "0");
+            "ROSELINE_ROSELINEMCP__DEFAULTTIMEOUT", "0");
 
         using var _ = ClearAmbientRoselineSection();
 
@@ -174,17 +172,17 @@ public class RoselineMcpOptionsBindingTests
 
         // The same two pre-assertions the tests above depend on, under the ambient export that used
         // to defeat them.
-        options.ConfirmDestructiveWrites.ShouldBeTrue();
-        options.ConfirmDestructiveWritesTimeout.ShouldBe(300_000);
+        options.RunAnalyzers.ShouldBeTrue();
+        options.DefaultTimeout.ShouldBe(120_000);
     }
 
     [Fact]
-    public void The_Shipped_Appsettings_Lists_ConfirmDestructiveWritesTimeout()
+    public void The_Shipped_Appsettings_Lists_DefaultTimeout()
     {
         var appsettings = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
         File.Exists(appsettings).ShouldBeTrue($"expected the shipped appsettings.json at {appsettings}");
 
-        Bind(b => b.AddJsonFile(appsettings)).ConfirmDestructiveWritesTimeout.ShouldBe(300_000);
-        File.ReadAllText(appsettings).ShouldContain("ConfirmDestructiveWritesTimeout");
+        Bind(b => b.AddJsonFile(appsettings)).DefaultTimeout.ShouldBe(120_000);
+        File.ReadAllText(appsettings).ShouldContain("DefaultTimeout");
     }
 }

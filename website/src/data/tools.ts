@@ -10,7 +10,6 @@ export interface Tool {
   returns: string;     // shape of the `data` payload (nested inside the ToolResult envelope)
   progress?: boolean;  // emits MCP progress notifications
   verifies?: boolean;  // compiles the candidate change in memory and refuses writes that introduce compiler errors
-  confirms?: boolean;  // asks the client to confirm via elicitation before writing (unless RoselineMCP:ConfirmDestructiveWrites is false); an unanswered prompt expires after RoselineMCP:ConfirmDestructiveWritesTimeout (5 min) into a preview, never a write
   analyzerLoad?: boolean; // returns an analyzerLoad block naming any analyzer reference that contributed nothing (CLAUDE.md § MCP Tools Available calls these "the diagnostics tools (1–3)")
 }
 
@@ -58,15 +57,15 @@ export const tools: Tool[] = [
     params: 'project?, file, line, column?',
     returns: 'resolvedPath, name, fullName, kind, signature, isDeclaration, then (omitted when empty/absent) containingType, documentation, definitionFile/Line, notes? (project never restored)',
   },
-  // ── Code editing (write, preview by default, confirms before writing) ──
+  // ── Code editing (write, preview by default) ──
   {
-    name: 'edit_member', title: 'Edit Member', group: 'Code editing', kind: 'write', confirms: true, verifies: true,
+    name: 'edit_member', title: 'Edit Member', group: 'Code editing', kind: 'write', verifies: true,
     summary: 'Replace, add, or delete a single type member; returns a unified diff. Preview by default, and refused if it would not compile.',
     params: 'project?, symbol, operation, newSource?, previewOnly?, allowIntroducedErrors?, max?',
     returns: 'project, resolvedPath, operation, target, changedFiles[], patch, previewOnly, applied, verification?, notes[]',
   },
   {
-    name: 'rename_symbol', title: 'Rename Symbol', group: 'Code editing', kind: 'write', confirms: true, progress: true, verifies: true,
+    name: 'rename_symbol', title: 'Rename Symbol', group: 'Code editing', kind: 'write', progress: true, verifies: true,
     summary: 'Rename a symbol and update every reference across the solution (Roslyn rename). Preview by default, and refused if it would break a downstream project.',
     params: 'project?, symbol, newName, previewOnly?, allowIntroducedErrors?, max?',
     returns: 'project, resolvedPath, symbol, newName, changedFiles[], patch, oldNameMentions[], previewOnly, applied, verification?, notes[]',
@@ -85,7 +84,7 @@ export const tools: Tool[] = [
     returns: 'project, resolvedPath, totalDiagnostics, diagnostics[], stats, suggestedFixableIds[], analyzerLoad? (analyzersRan, referencesConsulted, referencesContributing, referencesWithoutAnalyzers, analyzersLoaded, notes[] — load failures and fixer-load-failure; omitted when every reference contributed)',
   },
   {
-    name: 'apply_fixes', title: 'Apply Fixes', group: 'Diagnostics & fixes', kind: 'write', confirms: true, progress: true, verifies: true, analyzerLoad: true,
+    name: 'apply_fixes', title: 'Apply Fixes', group: 'Diagnostics & fixes', kind: 'write', progress: true, verifies: true, analyzerLoad: true,
     summary: 'Apply automated code fixes for diagnostic IDs to one project — a .sln target fixes its primary project and names the ones it skipped. Preview by default, and refused if the fixes would not compile.',
     params: 'ids, project?, previewOnly?, allowIntroducedErrors?, max?',
     returns: 'project, resolvedPath, fixedCount, fixersApplied[], changedFiles[] (relative to the resolvedPath directory), patch, notes[] (scope: fixed/skipped projects, linked files; per-ID status), previewOnly, applied, verification?, analyzerLoad? (load failures and fixer-load-failure notes, referencesWithoutAnalyzers count; omitted when every analyzer reference contributed)',

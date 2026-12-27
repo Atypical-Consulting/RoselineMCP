@@ -59,24 +59,14 @@ public static class RenameSymbolTool
                 "Pass a valid C# identifier as newName, e.g. newName: \"GetUserById\".");
         }
 
-        // Verify, then ask, then write — the shared flow, so the three write tools cannot drift.
-        using var budget = new AnalysisBudget(cancellationToken, options);
+        using var timeoutSource = ToolExecutionHelper.CreateLinkedTimeoutSource(cancellationToken, options);
 
         try
         {
-            var result = await ToolExecutionHelper.RunVerifiedWriteAsync(
-                server,
-                options,
-                previewOnly,
-                allowIntroducedErrors,
-                project,
-                WritePrompt.ForWholeSolution(symbol, newName),
-                (target, phasePreviewOnly, reportProgress, token) => editService.RenameSymbolAsync(
-                    target, symbol, newName, phasePreviewOnly, allowIntroducedErrors, max,
-                    reportProgress ? progress : null, token),
-                budget,
-                invocation.Logger,
-                cancellationToken);
+            ToolExecutionHelper.RefuseAmbiguousWriteTarget(previewOnly, project);
+
+            var result = await editService.RenameSymbolAsync(
+                project, symbol, newName, previewOnly, allowIntroducedErrors, max, progress, timeoutSource.Token);
 
             invocation.MarkSuccess();
             return ToolResult<RenameSymbolResponse>.Success(result);
@@ -84,7 +74,7 @@ public static class RenameSymbolTool
         catch (OperationCanceledException cancellation)
         {
             invocation.MarkFailure("cancelled");
-            return ToolExecutionHelper.Cancellation<RenameSymbolResponse>(cancellationToken, budget.Current, options, invocation.CorrelationId, cancellation);
+            return ToolExecutionHelper.Cancellation<RenameSymbolResponse>(cancellationToken, timeoutSource, options, invocation.CorrelationId, cancellation);
         }
         catch (Exception ex)
         {

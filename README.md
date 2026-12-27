@@ -370,9 +370,8 @@ up in the Roslyn built-ins, then the bundled Roslynator catalog, then the projec
 references; the bundled provider wins for an ID both carry.
 
 A `.sln` target fixes **one** project — its primary project — and that scope is enforced on the
-write path, not only announced by the confirmation prompt: only the anchor project's documents are
-verified and written, and a caller who never sees a prompt (preview, a non-eliciting client, an
-unattended host) still reads which projects were skipped in `notes`. Pass a `.csproj` to fix a
+write path: only the anchor project's documents are verified and written, and `notes` says which
+projects were skipped. Pass a `.csproj` to fix a
 specific project — then nothing is reported as skipped, since that is what was asked for.
 
 ### 14. CheckCompilation
@@ -473,9 +472,8 @@ projects. Full request/response shapes are in [docs/API.md](docs/API.md).
 > mean — disclosure that arrives only in the response to the call that already changed the file. So
 > `applyFixes`, `editMember` and `renameSymbol` called with `previewOnly: false` and a `project`
 > that is **not an absolute path** — omitted, blank, `"."`, a bare project name, a relative
-> `"App.sln"` — are refused outright (`ValidationError`, nothing written, no prompt) when the
-> resolved checkout belongs to a repository with linked worktrees — regardless of
-> `RoselineMCP:ConfirmDestructiveWrites`. Only an **absolute** `project` steps past the refusal,
+> `"App.sln"` — are refused outright (`ValidationError`, nothing written) when the
+> resolved checkout belongs to a repository with linked worktrees. Only an **absolute** `project` steps past the refusal,
 > because only an absolute path names a checkout: every other spelling resolves against the server's
 > working directory, the very thing you don't know. See
 > [docs/API.md](docs/API.md#which-checkout-answered).
@@ -800,12 +798,6 @@ ROSELINE_RoselineMCP__DefaultTimeout=300000
 # RoselineMCP:RunAnalyzers (compiler-only diagnostics when false)
 ROSELINE_RoselineMCP__RunAnalyzers=false
 
-# RoselineMCP:ConfirmDestructiveWrites (no elicitation before writes; unattended hosts)
-ROSELINE_RoselineMCP__ConfirmDestructiveWrites=false
-
-# RoselineMCP:ConfirmDestructiveWritesTimeout (ms to wait for that confirmation; 0 = forever)
-ROSELINE_RoselineMCP__ConfirmDestructiveWritesTimeout=300000
-
 # Logging:LogLevel:RoselineMCP
 ROSELINE_Logging__LogLevel__RoselineMCP=Debug
 ```
@@ -828,23 +820,19 @@ Configure logging and other settings:
     "DefaultTimeout": 120000,
     "EnableDiagnosticLogging": false,
     "WorkspaceCache": true,
-    "RunAnalyzers": true,
-    "ConfirmDestructiveWrites": true,
-    "ConfirmDestructiveWritesTimeout": 300000
+    "RunAnalyzers": true
   }
 }
 ```
 
-- `RoselineMCP:DefaultTimeout`: Wall-clock **analysis** budget (ms) applied to each tool call, in addition to the caller's own cancellation. `0` disables it. On the three write tools it does not cover the whole invocation: when a write confirmation is elicited, this clock starts only *after* the human answers, so think-time is charged to `ConfirmDestructiveWritesTimeout` instead. Size it for the analysis, not for the span a caller observes.
+- `RoselineMCP:DefaultTimeout`: Wall-clock budget (ms) applied to each tool call, in addition to the caller's own cancellation. `0` disables it.
 - `RoselineMCP:EnableDiagnosticLogging`: Opt-in, local-only tracing of tool invocations — see [Debug Logging](#debug-logging). Disabled by default; enabled in `appsettings.Development.json`.
 - `RoselineMCP:WorkspaceCache`: Reuse the loaded MSBuild workspace across navigation/edit tool calls (enabled by default) — see [Performance](#performance). Set to `false` to load a fresh workspace on every call. **This is an isolation/debugging switch, not a memory-saving one** — measured, disabling it costs ~26% more resident memory and ~45× second-call latency; see [Memory Management](docs/ARCHITECTURE.md#memory-management).
 - `RoselineMCP:RunAnalyzers`: Run Roslyn analyzers (bundled Roslynator + the target project's own analyzer references) in the diagnostics tools (enabled by default) — see [Supported Analyzers](#supported-analyzers). Set to `false` for compiler-only diagnostics.
-- `RoselineMCP:ConfirmDestructiveWrites`: Ask the client to confirm (via MCP elicitation) before a write tool actually writes, when the caller passed `previewOnly: false` (enabled by default). Set to `false` for unattended hosts — CI, headless agents, or any client that cannot answer an elicitation — in which case the explicit `previewOnly: false` opt-in is the only guard before a write.
-- `RoselineMCP:ConfirmDestructiveWritesTimeout`: How long (ms) to wait for that confirmation before treating the silence as "no" and returning a preview (default `300000`, 5 minutes). It is deliberately **not** `DefaultTimeout` — that is an analysis budget, and a human reading a real diff may legitimately exceed it. A client that accepts the prompt and never answers used to block the tool call forever; set this to `0` or less to restore that unbounded wait.
 
 ## Architecture
 
-RoselineMCP uses **stdio transport** — this is an intentional design decision. The server runs as a local process launched by the MCP client (Claude Desktop, AI agents), communicates over stdin/stdout, and exits when the client disconnects (except while a write confirmation is pending, where it lingers until `ConfirmDestructiveWritesTimeout` expires, or indefinitely if that is `0` — see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#process-lifetime-and-shutdown)). This makes it perfectly suited for distribution as a NuGet global tool (`dotnet tool install -g RoselineMCP`) or Docker image — no port binding, no HTTP server, no infrastructure to manage.
+RoselineMCP uses **stdio transport** — this is an intentional design decision. The server runs as a local process launched by the MCP client (Claude Desktop, AI agents), communicates over stdin/stdout, and exits when the client disconnects (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#process-lifetime-and-shutdown)). This makes it perfectly suited for distribution as a NuGet global tool (`dotnet tool install -g RoselineMCP`) or Docker image — no port binding, no HTTP server, no infrastructure to manage.
 
 ```
 ┌─────────────────────┐
@@ -991,14 +979,9 @@ cross-checks an incomplete RoselineMCP answer any more — report those rather t
   navigation tools (`SearchSymbols`, `GetSymbolInfo`, `FindReferences`, `FindImplementations`,
   `GetCallGraph`, `GetTypeHierarchy`) never write to disk. The three write-capable tools —
   `ApplyFixes`, `EditMember`, and `RenameSymbol` — each default to `previewOnly: true`; writing
-  requires the caller to pass `previewOnly: false` explicitly. Behind that opt-in sits a second,
-  best-effort guard: the write tools ask the client to confirm via MCP elicitation before writing,
-  and a decline downgrades the call to a preview. So does an unanswered prompt — the round-trip is
-  bounded by `RoselineMCP:ConfirmDestructiveWritesTimeout` (default 5 minutes), after which the call
-  returns a preview rather than writing or hanging. That confirmation is skipped when the client
-  cannot elicit, and an operator can disable it outright with
-  `RoselineMCP:ConfirmDestructiveWrites=false` — after which `previewOnly: false` is the only guard
-  left. See [SECURITY.md](SECURITY.md).
+  requires the caller to pass `previewOnly: false` explicitly.
+  The server asks for no confirmation of its own: use your MCP client's tool permissions if a human
+  should approve each write. See [SECURITY.md](SECURITY.md).
 - **Real, Read-Only Git Cloning** -- `pathOrGit` accepts `http(s)://` Git URLs, which are
   shallow-cloned (`git clone --depth 1`) into a temp directory that's deleted after the operation.
   No other URL scheme is treated as a Git remote.
